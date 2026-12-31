@@ -175,19 +175,23 @@ export async function listDir(vpath, opts = {}) {
 
 export async function usedBytes() {
   let total = 0;
-  async function walk(abs) {
+  async function walk(abs, inTrash) {
     let names;
     try { names = await fs.readdir(abs, { withFileTypes: true }); } catch { return; }
     for (const d of names) {
-      if (d.name === '.muse-trash') continue;
       const child = path.join(abs, d.name);
       const st = await lstatOrNull(child);
       if (!st || st.isSymbolicLink()) continue;
-      if (st.isDirectory()) await walk(child);
-      else if (st.isFile()) total += st.size;
+      if (st.isDirectory()) {
+        await walk(child, inTrash || d.name === '.muse-trash');
+        continue;
+      }
+      if (!st.isFile()) continue;
+      if ((inTrash || abs.includes(`${path.sep}.muse-trash${path.sep}`)) && d.name === 'meta.json') continue;
+      total += st.size;
     }
   }
-  await walk(ROOT);
+  await walk(ROOT, false);
   return total;
 }
 
@@ -467,7 +471,7 @@ export function categoryOf(name) {
 export async function storageBreakdown() {
   const cats = { images: { bytes: 0, files: 0 }, video: { bytes: 0, files: 0 }, audio: { bytes: 0, files: 0 }, documents: { bytes: 0, files: 0 }, text: { bytes: 0, files: 0 }, archives: { bytes: 0, files: 0 }, other: { bytes: 0, files: 0 }, trash: { bytes: 0, files: 0 } };
   const largest = [];
-  let used = 0;
+  let usedNonTrash = 0;
   async function walk(abs, isTrash) {
     let names;
     try { names = await fs.readdir(abs, { withFileTypes: true }); } catch { return; }
@@ -482,8 +486,8 @@ export async function storageBreakdown() {
         continue;
       }
       if (!st.isFile()) continue;
-      if (isTrash) { cats.trash.bytes += st.size; cats.trash.files += 1; continue; }
-      used += st.size;
+      if (isTrash) { if (d.name === 'meta.json') continue; cats.trash.bytes += st.size; cats.trash.files += 1; continue; }
+      usedNonTrash += st.size;
       const cat = categoryOf(d.name);
       cats[cat].bytes += st.size; cats[cat].files += 1;
       largest.push({ name: d.name, path: vpathOf(path.relative(ROOT, abs).split(path.sep).filter(Boolean).concat([d.name])), size: st.size, modified: st.mtime.toISOString() });
@@ -491,7 +495,8 @@ export async function storageBreakdown() {
   }
   await walk(ROOT, false);
   largest.sort((a, b) => b.size - a.size);
-  return { usedBytes: used, categories: Object.entries(cats).map(([key, v]) => ({ key, bytes: v.bytes, files: v.files })), largest: largest.slice(0, 10) };
+  const trashBytes = cats.trash.bytes;
+  return { usedBytes: usedNonTrash + trashBytes, nonTrashBytes: usedNonTrash, trashBytes, categories: Object.entries(cats).map(([key, v]) => ({ key, bytes: v.bytes, files: v.files })), largest: largest.slice(0, 10) };
 }
 
 export async function recentFiles(limit = 50) {
@@ -514,4 +519,66 @@ export async function recentFiles(limit = 50) {
   await walk(ROOT);
   out.sort((a, b) => String(b.modified).localeCompare(String(a.modified)));
   return out.slice(0, Math.max(1, Math.min(200, Number(limit) || 50)));
+}
+
+// ---- Phase 4: trash restore (collision-aware), permanent delete, empty ----
+function trashDir(id) {
+  if (typeof id !== 'string' || !/^[a-f0-9]{6,24}$/.test(id)) throw new HttpError(400, 'bad trash id');
+  return path.join(ROOT, '.muse-trash', id);
+}
+
+export async function readTrashItem(id) {
+  const dir = trashDir(id);
+  let meta;
+  try { meta = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')); } catch { throw new HttpError(404, 'trash item not found'); }
+  return { dir, meta };
+}
+
+export async function trashRestore(id, mode) {
+  const { dir, meta } = await readTrashItem(id);
+  const srcAbs = path.join(dir, meta.name);
+  const st = await lstatOrNull(srcAbs);
+  if (!st) throw new HttpError(404, 'trashed content is missing');
+  const segs = parseVPath(meta.originalPath);
+  const parentSegs = segs.slice(0, -1);
+  const parentAbs = absPath(parentSegs);
+  await fs.mkdir(parentAbs, { recursive: true });
+  const existing = await lstatOrNull(path.join(parentAbs, meta.name));
+  let finalName = meta.name;
+  if (existing) {
+    if (!mode) throw new HttpError(409, 'name collision', { conflict: meta.name, trashId: id });
+    if (mode === 'cancel') return { cancelled: true };
+    if (mode === 'keep-both') finalName = await uniqueNameIn(parentAbs, meta.name);
+    else if (mode === 'replace') {
+      if (existing.isDirectory()) throw new HttpError(409, 'cannot replace a folder — choose Keep both');
+      await fs.rm(path.join(parentAbs, meta.name), { force: true });
+    } else throw new HttpError(400, 'mode must be keep-both, replace or cancel');
+  }
+  await fs.rename(srcAbs, path.join(parentAbs, finalName));
+  await fs.rm(dir, { recursive: true, force: true });
+  const newVp = vpathOf([...parentSegs, finalName]);
+  bumpVersion(newVp);
+  return statEntry(newVp);
+}
+
+export async function trashDelete(id) {
+  await readTrashItem(id);
+  await fs.rm(trashDir(id), { recursive: true, force: true });
+  return { ok: true, id };
+}
+
+export async function trashEmpty() {
+  let ids = [];
+  try { ids = await fs.readdir(path.join(ROOT, '.muse-trash')); } catch { return { removed: 0 }; }
+  let removed = 0;
+  for (const id of ids) {
+    await fs.rm(path.join(ROOT, '.muse-trash', id), { recursive: true, force: true });
+    removed += 1;
+  }
+  return { removed };
+}
+
+export async function trashRawPath(id) {
+  const { dir, meta } = await readTrashItem(id);
+  return { abs: path.join(dir, meta.name), meta };
 }

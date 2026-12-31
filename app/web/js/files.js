@@ -11,6 +11,7 @@ function parentOf(p) { if (p === 'v:/') return null; const i = p.lastIndexOf('/'
 function joinPath(dir, name) { return dir === 'v:/' ? `v:/${name}` : `${dir}/${name}`; }
 
 const RECENT = 'recent:/';
+const TRASH_SENTINEL = 'trash:/';
 
 export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   const st = {
@@ -27,6 +28,8 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
       <button class="btn btn-ghost btn-icon" data-act="back" title="ย้อนกลับ" aria-label="ย้อนกลับ">${svgGlyph.back}</button>
       <button class="btn btn-ghost btn-icon" data-act="up" title="ขึ้นหนึ่งระดับ" aria-label="ขึ้นหนึ่งระดับ">${svgGlyph.up}</button>
       <button class="btn btn-ghost btn-icon" data-act="recent" title="Recent — ไฟล์ล่าสุด" aria-label="Recent — ไฟล์ล่าสุด"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+      <button class="btn btn-ghost btn-icon trash-btn" data-act="trash" title="Trash" aria-label="Trash"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span class="trash-badge hidden" data-el="trashbadge"></span></button>
+      <button class="btn btn-ghost" data-act="emptytrash" aria-label="ล้าง Trash" hidden>ล้าง Trash</button>
       <div class="crumbs" data-el="crumbs"></div>
       <input class="input searchbox" data-el="search" type="search" placeholder="ค้นหา…" aria-label="ค้นหาไฟล์">
       <button class="btn btn-ghost btn-icon" data-act="sort" title="เรียงลำดับ" aria-label="เรียงลำดับ">
@@ -65,7 +68,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
 
   const win = openWindow({ appId: 'files', title: 'ไฟล์', width: opts.w || 880, height: opts.h || 580, minWidth: 320, minHeight: 230, singleton: false, content: root, x: opts.x, y: opts.y });
   win.setTitle('ไฟล์ — v:/');
-  win.getRestoreState = () => ({ path: isRecentShim() ? 'v:/' : st.path, view: st.view, sort: st.sort, order: st.order });
+  win.getRestoreState = () => ({ path: (isRecentShim() || st.path === TRASH_SENTINEL) ? 'v:/' : st.path, view: st.view, sort: st.sort, order: st.order });
 
   // navigation history (for the back button)
   st.history = [];
@@ -86,9 +89,29 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   }
 
   const isRecent = () => st.path === RECENT;
+  const isTrash = () => st.path === TRASH_SENTINEL;
   const layoutChanged = () => { try { window.dispatchEvent(new CustomEvent('muse:layout')); } catch { /* ignore */ } };
 
   async function refresh(keepSel = false) {
+    if (isTrash()) {
+      try {
+        const data = await api('/api/trash');
+        let list = (data.items || []).map((x) => ({ name: x.name, path: TRASH_SENTINEL + x.id, type: x.type === 'folder' ? 'folder' : 'file', size: x.size || 0, modified: x.deletedAt, originalPath: x.originalPath, trashId: x.id }));
+        const q = st.q.trim().toLowerCase();
+        if (q) list = list.filter((e) => e.name.toLowerCase().includes(q) || String(e.originalPath || '').toLowerCase().includes(q));
+        const dir = st.order === 'desc' ? -1 : 1;
+        const cmp = { name: (a, b) => a.name.localeCompare(b.name), size: (a, b) => a.size - b.size, type: (a, b) => a.name.localeCompare(b.name), modified: (a, b) => String(a.modified).localeCompare(String(b.modified)) }[st.sort] || ((a, b) => a.name.localeCompare(b.name));
+        list.sort((a, b) => dir * cmp(a, b));
+        st.entries = list;
+        st.truncated = false;
+        if (!keepSel) st.sel.clear();
+        setTrashBadge(data.total, data.bytes);
+        render();
+        win.setTitle('ไฟล์ — Trash');
+      } catch (e) { toast(`โหลด Trash ไม่สำเร็จ: ${e.message}`, { err: true }); }
+      updateQuota();
+      return;
+    }
     if (isRecent()) {
       try {
         const data = await api('/api/recent?limit=100');
@@ -130,13 +153,18 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
       const pct = quotaBytes ? Math.round((usedBytes / quotaBytes) * 1000) / 10 : 0;
       elQuota.textContent = `ใช้ ${fmtBytes(usedBytes)} / ${fmtBytes(quotaBytes)} (${pct}%)`;
       elQuota.style.color = pct >= 90 ? '#D64545' : '';
+      if (s.trash) setTrashBadge(s.trash.files || 0, s.trash.bytes || 0);
     } catch { elQuota.textContent = ''; }
   }
 
   function render() {
     // crumbs
     elCrumbs.replaceChildren();
-    if (isRecent()) {
+    if (isTrash()) {
+      const tb = document.createElement('button');
+      tb.className = 'crumb cur'; tb.textContent = 'Trash (ถังขยะ)';
+      elCrumbs.appendChild(tb);
+    } else if (isRecent()) {
       const rb = document.createElement('button');
       rb.className = 'crumb cur'; rb.textContent = 'Recent (ล่าสุด)';
       elCrumbs.appendChild(rb);
@@ -164,6 +192,9 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     if (st.q.trim()) scopeEl.textContent = st.recursive ? 'ค้นหา: รวมโฟลเดอร์ย่อย' : 'ค้นหา: เฉพาะโฟลเดอร์นี้';
     else scopeEl.textContent = 'Workspace (v:)';
     if (isRecent()) scopeEl.textContent = 'Recent — ไฟล์ที่แก้ไขล่าสุด (อ่านอย่างเดียว · 100 ล่าสุด)';
+    if (isTrash()) scopeEl.textContent = 'Trash — กู้คืนได้ (นับรวมใน quota) · ลบถาวร/L้าง Trash ต้องยืนยัน';
+    const emptyBtn = $('[data-act=emptytrash]');
+    if (emptyBtn) { emptyBtn.hidden = !isTrash() || !st.entries.length; }
     elRecChip.hidden = !st.q.trim() || isRecent();
     elRecChip.textContent = `รวมโฟลเดอร์ย่อย: ${st.recursive ? 'เปิด' : 'ปิด'}`;
 
@@ -320,6 +351,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   function cssEscape(s) { return (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/"/g, '\\"'); }
 
   async function openEntry(e) {
+    if (e.trashId) return restoreItem(e);
     if (e.type === 'folder') return navTo(e.path);
     // file-type routing: text/code → Editor, images/PDF/others → Preview
     if (isEditableName(e.name)) return openEditorFile(e.path);
@@ -329,14 +361,14 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   function nav(p) { st.path = p; st.q = ''; elSearch.value = ''; st.sel.clear(); st.lastIdx = -1; layoutChanged(); refresh(); }
 
   async function mkDir() {
-    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
+    if (isRecent() || isTrash()) { toast('มุมมองนี้เป็นแบบอ่าน/จัดการรายการเท่านั้น — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     const name = await promptDialog({ title: 'โฟลเดอร์ใหม่', text: `สร้างใน ${st.path}`, placeholder: 'ชื่อโฟลเดอร์' });
     if (!name) return;
     try { await api('/api/fs/mkdir', { method: 'POST', body: { dir: st.path, name } }); refresh(); }
     catch (e) { toast(e.message, { err: true }); }
   }
   async function mkFile() {
-    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
+    if (isRecent() || isTrash()) { toast('มุมมองนี้เป็นแบบอ่าน/จัดการรายการเท่านั้น — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     const name = await promptDialog({ title: 'ไฟล์ใหม่', text: `สร้างใน ${st.path}`, placeholder: 'ชื่อไฟล์ เช่น note.txt' });
     if (!name) return;
     try { await api('/api/fs/touch', { method: 'POST', body: { dir: st.path, name } }); refresh(); }
@@ -433,7 +465,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   }
 
   async function paste(dest = st.path) {
-    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
+    if (isRecent() || isTrash()) { toast('มุมมองนี้เป็นแบบอ่าน/จัดการรายการเท่านั้น — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     if (!st.clipboard) { toast('ยังไม่มีอะไรใน clipboard'); return; }
     if (st.clipboard.op === 'copy') await copyTo(st.clipboard.paths, dest);
     else await moveTo(st.clipboard.paths, dest);
@@ -466,6 +498,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   }
 
   function itemMenu(e, x, y) {
+    if (e.trashId) return trashMenu(e, x, y);
     const sel = selectedEntries();
     const paths = sel.length ? sel.map((s) => s.path) : [e.path];
     openMenu([
@@ -476,6 +509,10 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
       { label: 'คัดลอก', onClick: () => { st.clipboard = { op: 'copy', paths }; toast(`คัดลอก ${paths.length} รายการ`); } },
       { label: 'ตัด (ย้าย)', onClick: () => { st.clipboard = { op: 'move', paths }; toast(`ตัด ${paths.length} รายการ`); } },
       ...(e.type === 'folder' ? [{ label: 'วางในโฟลเดอร์นี้', disabled: !st.clipboard, onClick: () => paste(e.path) }] : []),
+      { sep: true },
+      { label: 'ดาวน์โหลด', onClick: () => downloadEntry(e), disabled: e.type === 'folder' },
+      { label: 'ส่งออก ZIP', onClick: () => zipExport(paths) },
+      { label: 'ย้ายเข้า Trash', onClick: () => trashItems(paths) },
       { sep: true },
       { label: 'คัดลอก path', onClick: () => copyPath(e) },
       { label: 'รายละเอียด', onClick: () => showDetails(e) },
@@ -548,7 +585,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   }
 
   async function uploadFiles(files) {
-    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
+    if (isRecent() || isTrash()) { toast('มุมมองนี้เป็นแบบอ่าน/จัดการรายการเท่านั้น — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     if (!files || !files.length) return;
     st.batchMode = null;
     for (const f of files) await uploadOne(f);
@@ -558,8 +595,10 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
 
   // ---------- events ----------
   root.querySelector('[data-act=back]').addEventListener('click', () => { const p = st.history.pop(); if (p !== undefined) nav(p); });
-  root.querySelector('[data-act=up]').addEventListener('click', () => { if (isRecent()) return nav('v:/'); const p = parentOf(st.path); if (p) nav(p); });
+  root.querySelector('[data-act=up]').addEventListener('click', () => { if (isRecent() || isTrash()) return nav('v:/'); const p = parentOf(st.path); if (p) nav(p); });
   root.querySelector('[data-act=recent]').addEventListener('click', () => { if (isRecent()) return; st.history.push(st.path); nav(RECENT); });
+  root.querySelector('[data-act=trash]').addEventListener('click', () => { if (isTrash()) return; st.history.push(st.path); nav(TRASH_SENTINEL); });
+  root.querySelector('[data-act=emptytrash]').addEventListener('click', () => emptyTrash());
   elRecChip.addEventListener('click', () => { st.recursive = !st.recursive; st.lastIdx = -1; refresh(); });
   elSearch.addEventListener('input', () => {
     st.q = elSearch.value;
@@ -613,12 +652,21 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   elBody.addEventListener('contextmenu', (ev) => {
     if (ev.target.closest('.fcard,.frow')) return;
     ev.preventDefault();
+    if (isTrash()) {
+      openMenu([
+        { label: 'ล้าง Trash (ลบถาวรทั้งหมด)', disabled: !st.entries.length, onClick: () => emptyTrash() },
+        { sep: true },
+        { label: 'รีเฟรช', onClick: () => refresh(true) },
+      ], ev.clientX, ev.clientY);
+      return;
+    }
     openMenu([
       { label: 'โฟลเดอร์ใหม่', onClick: mkDir },
       { label: 'ไฟล์ใหม่', onClick: mkFile },
       { label: 'อัปโหลดไฟล์', onClick: () => elFileInput.click() },
       { label: 'วาง', disabled: !st.clipboard, onClick: () => paste() },
       { sep: true },
+      ...(!isRecent() ? [{ label: 'ส่งออก ZIP ทั้ง workspace', onClick: () => zipExport([]) }] : []),
       { label: 'รีเฟรช', onClick: () => refresh(true) },
     ], ev.clientX, ev.clientY);
   });
@@ -643,6 +691,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') return move(curIdx < 0 ? 0 : curIdx - 1);
     if (ev.key === 'Enter') { const e = st.entries.find((x) => st.sel.has(x.path)); if (e) { openEntry(e); ev.preventDefault(); } return; }
     if (ev.key === 'F2') { const e = st.entries.find((x) => st.sel.has(x.path)); if (e) { inlineRename(e); ev.preventDefault(); } return; }
+    if (ev.key === 'Delete' && !isRecent() && !isTrash() && st.sel.size) { trashItems([...st.sel]); ev.preventDefault(); return; }
     if (ev.key === 'Escape') { st.sel.clear(); render(); return; }
     const mod = ev.ctrlKey || ev.metaKey;
     if (mod && ev.key.toLowerCase() === 'c') { if (st.sel.size) { st.clipboard = { op: 'copy', paths: [...st.sel] }; toast(`คัดลอก ${st.sel.size} รายการ`); } ev.preventDefault(); return; }
@@ -650,6 +699,154 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     if (mod && ev.key.toLowerCase() === 'v') { paste(); ev.preventDefault(); return; }
     if (mod && ev.key.toLowerCase() === 'a') { st.entries.forEach((e) => st.sel.add(e.path)); render(); ev.preventDefault(); return; }
   });
+
+
+  // ---------- Phase 4: Trash, download, ZIP export ----------
+  function setTrashBadge(n, bytes) {
+    const b = $('[data-el=trashbadge]');
+    if (!b) return;
+    if (n > 0) { b.classList.remove('hidden'); b.textContent = String(n); b.title = `${n} รายการ · ${fmtBytes(bytes || 0)}`; }
+    else b.classList.add('hidden');
+  }
+
+  function downloadEntry(e) {
+    const a = document.createElement('a');
+    a.href = e.trashId ? `/api/trash/raw?id=${enc(e.trashId)}&download=1` : rawUrl(e.path, { download: true });
+    a.download = e.name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  function trashMenu(e, x, y) {
+    openMenu([
+      { label: 'กู้คืน', onClick: () => restoreItem(e) },
+      { label: 'ดาวน์โหลด', onClick: () => downloadEntry(e), disabled: e.type === 'folder' },
+      { sep: true },
+      { label: 'ลบถาวร (ยืนยัน)', onClick: () => deletePermanent(e) },
+    ], x, y);
+  }
+
+  async function trashItems(paths) {
+    if (!paths.length) return;
+    try {
+      const res = await api('/api/trash/trash', { method: 'POST', body: { paths } });
+      const ok = (res.results || []).filter((r) => r.ok);
+      const bad = (res.results || []).filter((r) => !r.ok);
+      if (bad.length) toast(`ย้ายไม่สำเร็จ ${bad.length} รายการ: ${bad[0].error}`, { err: true });
+      if (!ok.length) return;
+      refresh();
+      const ids = ok.map((r) => r.id);
+      toast(`ย้าย ${ok.length} รายการเข้า Trash`, {
+        timeout: 8000,
+        action: { label: 'เลิกทำ', onClick: async () => {
+          for (const id of ids) {
+            try { await api('/api/trash/restore', { method: 'POST', body: { id, mode: 'keep-both' } }); } catch { /* ignore */ }
+          }
+          toast('กู้คืนจาก Trash แล้ว');
+          refresh();
+        } },
+      });
+    } catch (e) { toast(`ย้ายเข้า Trash ไม่สำเร็จ: ${e.message}`, { err: true }); }
+  }
+
+  async function restoreItem(e) {
+    try {
+      const out = await api('/api/trash/restore', { method: 'POST', body: { id: e.trashId } });
+      toast(`กู้คืนแล้ว: ${out.path}`);
+      refresh();
+      return out;
+    } catch (err) {
+      if (err.status === 409 && err.data && err.data.conflict) {
+        const r = await dialog({
+          title: 'ชื่อซ้ำกัน',
+          text: `มี "${err.data.conflict}" อยู่ที่ ${parentOf(e.originalPath || 'v:/')} แล้ว — ต้องการทำอย่างไรคะ?`,
+          buttons: [{ label: 'เก็บทั้งคู่', value: 'keep-both', primary: true }, { label: 'แทนที่', value: 'replace' }, { label: 'ยกเลิก', value: null }],
+        });
+        if (!r || !r.value) return null;
+        try {
+          const out = await api('/api/trash/restore', { method: 'POST', body: { id: e.trashId, mode: r.value } });
+          toast(`กู้คืนแล้ว: ${out.path}`);
+          refresh();
+          return out;
+        } catch (e2) { toast(`กู้คืนไม่สำเร็จ: ${e2.message}`, { err: true }); return null; }
+      }
+      toast(`กู้คืนไม่สำเร็จ: ${err.message}`, { err: true });
+      return null;
+    }
+  }
+
+  async function deletePermanent(e) {
+    const r = await dialog({
+      title: 'ลบถาวร?',
+      text: `"${e.name}" จะถูกลบอย่างถาวร — กู้คืนไม่ได้ (${fmtBytes(e.size || 0)})`,
+      buttons: [{ label: 'ลบถาวร', value: 'delete' }, { label: 'ยกเลิก', value: null, primary: true }],
+    });
+    if (!r || r.value !== 'delete') return;
+    try { await api('/api/trash/delete', { method: 'POST', body: { id: e.trashId } }); toast(`ลบถาวรแล้ว: ${e.name}`); refresh(); }
+    catch (err) { toast(`ลบไม่สำเร็จ: ${err.message}`, { err: true }); }
+  }
+
+  async function emptyTrash() {
+    if (!st.entries.length && isTrash()) { toast('Trash ว่างอยู่'); return; }
+    const r = await dialog({
+      title: 'ล้าง Trash?',
+      text: 'ไฟล์ทั้งหมดใน Trash จะถูกลบอย่างถาวร — กู้คืนไม่ได้',
+      buttons: [{ label: 'ล้าง Trash', value: 'empty' }, { label: 'ยกเลิก', value: null, primary: true }],
+    });
+    if (!r || r.value !== 'empty') return;
+    try { const out = await api('/api/trash/empty', { method: 'POST', body: {} }); toast(`ล้าง Trash แล้ว (${out.removed} รายการ)`); if (isTrash()) refresh(); else updateQuota(); setTrashBadge(0, 0); }
+    catch (err) { toast(`ล้าง Trash ไม่สำเร็จ: ${err.message}`, { err: true }); }
+  }
+
+  function zipFilenameFrom(res) {
+    const cd = res.headers.get('content-disposition') || '';
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+    if (m) { try { return decodeURIComponent(m[1]); } catch { return m[1]; } }
+    return 'export.zip';
+  }
+
+  async function zipExport(paths) {
+    const overlay = document.createElement('div');
+    overlay.className = 'zip-bar';
+    const txt = document.createElement('span'); txt.className = 'zip-txt'; txt.textContent = 'ZIP: กำลังเตรียม…';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn btn-ghost'; cancel.textContent = 'ยกเลิก';
+    const fill = document.createElement('span'); fill.className = 'zip-fill';
+    const bar = document.createElement('span'); bar.className = 'zip-track'; bar.appendChild(fill);
+    overlay.append(txt, bar, cancel);
+    root.appendChild(overlay);
+    const ctrl = new AbortController();
+    cancel.addEventListener('click', () => ctrl.abort());
+    const params = new URLSearchParams();
+    if (paths && paths.length) params.set('paths', paths.join(','));
+    try {
+      const res = await fetch('/api/zip' + (params.toString() ? '?' + params.toString() : ''), { credentials: 'same-origin', signal: ctrl.signal });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error((j && j.error) || `HTTP ${res.status}`);
+      }
+      const total = Number(res.headers.get('content-length')) || 0;
+      const fname = zipFilenameFrom(res);
+      const reader = res.body.getReader();
+      const chunks = []; let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value); got += value.length;
+        if (total) { const pct = Math.min(100, Math.round((got / total) * 100)); txt.textContent = `ZIP ${pct}% · ${fmtBytes(got)} / ${fmtBytes(total)}`; fill.style.width = `${pct}%`; }
+        else txt.textContent = `ZIP · ${fmtBytes(got)}`;
+      }
+      const blob = new Blob(chunks, { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = fname;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast(`ส่งออก ZIP แล้ว: ${fname} (${fmtBytes(got)})`);
+    } catch (e) {
+      if (e.name === 'AbortError') toast('ยกเลิกการส่งออก ZIP แล้ว');
+      else toast(`ส่งออก ZIP ไม่สำเร็จ: ${e.message}`, { err: true });
+    } finally {
+      overlay.remove();
+    }
+  }
 
   refresh();
   return win;

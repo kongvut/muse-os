@@ -182,6 +182,32 @@ function render(root, ctx) {
   root.appendChild(audBox);
   fillAudit(audBox);
 
+  // ---- App registry (Settings → About: manifest-plus-component apps) ----
+  const hReg = document.createElement('h3'); hReg.textContent = 'แอปในระบบ (registry)';
+  root.appendChild(hReg);
+  const regBox = document.createElement('div'); regBox.className = 'set-registry';
+  for (const app of (ctx.apps || [])) {
+    const card = document.createElement('div'); card.className = 'reg-card';
+    const hd = document.createElement('div'); hd.className = 'reg-head';
+    const nm = document.createElement('strong'); nm.textContent = app.name || app.id;
+    const idEl = document.createElement('code'); idEl.textContent = app.id;
+    hd.append(nm, idEl);
+    const meta = document.createElement('div'); meta.className = 'reg-meta';
+    const bits = [
+      app.singleton ? 'singleton' : 'multi-window',
+      `default ${app.width || '—'}×${app.height || '—'}`,
+      `min ${app.minWidth || '—'}×${app.minHeight || '—'}`,
+      (app.opensFileTypes && app.opensFileTypes.length) ? `opens: ${app.opensFileTypes.join(', ')}` : 'opens: —',
+    ];
+    meta.textContent = bits.join(' · ');
+    card.append(hd, meta);
+    regBox.appendChild(card);
+  }
+  const regNote = document.createElement('p'); regNote.className = 'muted set-note';
+  regNote.textContent = 'แต่ละแอป = manifest (id · name · icon · singleton · sizes · fileTypes) + component — เพิ่มแอปใหม่ได้โดยไม่แก้ shell';
+  regBox.appendChild(regNote);
+  root.appendChild(regBox);
+
   // About
   const h2 = document.createElement('h3'); h2.textContent = 'เกี่ยวกับ';
   root.appendChild(h2);
@@ -195,9 +221,10 @@ function render(root, ctx) {
     `apps: ${(ctx.apps || []).map((a) => a.name).join(' · ')}`,
     'host read-only: ไม่มี — runtime นี้ไม่เปิดเผย host directory (host:/ รายงานว่า Not available)',
     'editor: Monaco 0.58 + monaco-vim bundle local (/vendor/editor/) — workers จริง (editor, ts, json, css, html) ไม่มี CDN และไม่มี importScripts bootstrap',
-    'terminal: allowlist ภาษาอังกฤษล้วน ไม่มี shell · rm/rmdir ย้ายเข้า Trash (ยังไม่มี UI Trash — Phase 4)',
-    'Phase 3: เพิ่ม System (charts/meters/breakdown), Settings เต็ม (Storage · audit viewer · custom wallpaper), Recent, layout restore, a11y pass',
-    'platform limits: host:/ ไม่มี · 1 path = 1 tab ใน Editor · Trash UI/Download/ZIP/Markdown preview = Phase 4',
+    'terminal: allowlist ภาษาอังกฤษล้วน ไม่มี shell · rm/rmdir ย้ายเข้า Trash (กู้คืนได้ที่ Files → Trash · นับรวมใน quota)',
+    'Phase 4: Trash UI (กู้คืน/ลบถาวร/ล้าง Trash · นับรวมใน quota), download, ZIP export (stored — ไม่บีบอัด · 256 MiB/2,000 entries) + ZIP listing, Markdown preview (sanitised · รูปเป็น placeholder), video/audio player, app registry',
+    'ZIP export เขียนแบบ stored (method 0) — ขนาด archive = ขนาดไฟล์รวม ไม่มีการบีบอัด',
+    'platform limits: host:/ ไม่มี · 1 path = 1 tab ใน Editor · ZIP stored (ไม่บีบอัด) · Markdown ไม่โหลดรูปภาพ',
     'layout restore: เปิด (Files/Terminal/Editor — คืนเฉพาะข้อมูลที่บันทึกแล้ว ไม่คืนฉบับร่างเป็นไฟล์บันทึก)',
   ];
   for (const ln of lines) { const p = document.createElement('p'); p.style.margin = '0 0 4px'; p.textContent = ln; about.appendChild(p); }
@@ -219,7 +246,7 @@ async function fillStorage(box, ctx) {
   try {
     const bd = await api('/api/storage');
     const cats = new Map((bd.categories || []).map((c) => [c.key, c]));
-    const total = bd.usedBytes + ((cats.get('trash') || {}).bytes || 0);
+    const total = bd.usedBytes; // quota usage includes Trash bytes
     const pct = bd.quotaBytes ? (bd.usedBytes / bd.quotaBytes) * 100 : 0;
     const cls = pct >= 90 ? 'crit' : pct >= 70 ? 'warn' : 'ok';
     const segs = BK_ORDER.map((k) => ({ key: k, ...(cats.get(k) || { bytes: 0, files: 0 }) })).filter((c) => c.bytes > 0);
@@ -233,7 +260,7 @@ async function fillStorage(box, ctx) {
     box.innerHTML = `
       <div class="set-line"><span>quota</span><strong>${fmtBytes(bd.usedBytes)} / ${fmtBytes(bd.quotaBytes)} (${pct.toFixed(2)}%)</strong></div>
       <div class="mtr" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-label="Workspace quota used"><span class="mtr-fill ${cls}" style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>
-      <div class="muted set-note">basis: ${esc(bd.quotaBasis)} · ${bd.runtimeFs ? `runtime fs ${esc(bd.runtimeFs.path)} ${fmtBytes(bd.runtimeFs.totalBytes)} total / ${fmtBytes(bd.runtimeFs.availableBytes)} available` : 'runtime filesystem not measured'} · captured ${esc(ftime(bd.capturedAt))}</div>
+      <div class="muted set-note">basis: ${esc(bd.quotaBasis)} · includes Trash (${fmtBytes(bd.trashBytes || (cats.get('trash') || {}).bytes || 0)}) · ${bd.runtimeFs ? `runtime fs ${esc(bd.runtimeFs.path)} ${fmtBytes(bd.runtimeFs.totalBytes)} total / ${fmtBytes(bd.runtimeFs.availableBytes)} available` : 'runtime filesystem not measured'} · captured ${esc(ftime(bd.capturedAt))}</div>
       <div class="bk-bar" role="img" aria-label="Storage breakdown by type">${bar || '<span class="bk-empty">workspace ว่าง</span>'}</div>
       <div class="bk-legend">${legend}</div>
       ${largest ? `<h5>ไฟล์ใหญ่สุด</h5><div class="bk-files">${largest}</div>` : ''}

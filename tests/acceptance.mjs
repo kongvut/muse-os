@@ -48,9 +48,11 @@ async function req(method, p, { body, raw, headers = {}, noCookie = false } = {}
   const setCookie = res.headers.get('set-cookie');
   if (setCookie) { const m = /muse_sid=([^;]*)/.exec(setCookie); if (m) cookie = m[1] ? `muse_sid=${m[1]}` : ''; }
   const ct = res.headers.get('content-type') || '';
-  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-  const text = json ? '' : await res.text().catch(() => '');
-  return { status: res.status, json, text, headers: res.headers };
+  const buf = Buffer.from(await res.arrayBuffer());
+  let json = null;
+  if (ct.includes('application/json')) { try { json = JSON.parse(buf.toString('utf8')); } catch { json = null; } }
+  const text = json ? '' : buf.toString('utf8');
+  return { status: res.status, json, text, buf, headers: res.headers };
 }
 
 async function waitUp() {
@@ -411,8 +413,9 @@ async function main() {
   check('storage breakdown has categories + largest + capturedAt', r.status === 200 && Array.isArray(bd.categories) && Array.isArray(bd.largest) && !!bd.capturedAt && typeof bd.quotaBytes === 'number');
   const catKeys = bd.categories.map((c) => c.key).sort().join(',');
   check('breakdown categories cover the spec set', catKeys === 'archives,audio,documents,images,other,text,trash,video');
-  const catSum = bd.categories.filter((c) => c.key !== 'trash').reduce((a, c) => a + c.bytes, 0);
-  check('breakdown category bytes reconcile with quota usage', catSum === bd.usedBytes, `${catSum} vs ${bd.usedBytes}`);
+  const catSum = bd.categories.reduce((a, c) => a + c.bytes, 0);
+  check('breakdown category bytes (incl. trash) reconcile with quota usage', catSum === bd.usedBytes, `${catSum} vs ${bd.usedBytes}`);
+  check('breakdown reports trashBytes + nonTrashBytes separately', typeof bd.trashBytes === 'number' && typeof bd.nonTrashBytes === 'number' && bd.trashBytes + bd.nonTrashBytes === bd.usedBytes, `trash=${bd.trashBytes} non=${bd.nonTrashBytes} used=${bd.usedBytes}`);
   const stt = (await req('GET', '/api/status')).json;
   check('breakdown usedBytes agrees with /api/status quota usage', bd.usedBytes === stt.storage.usedBytes && bd.quotaBytes === stt.storage.quotaBytes);
   check('breakdown largest list is sorted desc and excludes trash', bd.largest.every((f, i, a) => i === 0 || a[i - 1].size >= f.size) && bd.largest.every((f) => !f.path.includes('.muse-trash')));
@@ -466,6 +469,100 @@ async function main() {
   // --- settings new keys still validate alongside ---
   r = await req('POST', '/api/settings', { body: { theme: 'dark' } });
   check('settings still accept a plain key (regression)', r.status === 200 && r.json.theme === 'dark');
+
+
+  // ================= Phase 4: Trash end-to-end, download mime, ZIP export + listing =================
+  // free the quota that the Phase 1 near-quota test consumed
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/atlimit.bin'] } });
+  await req('POST', '/api/trash/empty', { body: {} });
+  // --- trash: move, quota accounting, restore, collisions, permanent delete, empty ---
+  await req('POST', '/api/fs/write', { body: { path: 'v:/trashme.txt', content: 'trash me please\n', create: true } });
+  const beforeTrash = (await req('GET', '/api/status')).json.storage.usedBytes;
+  r = await req('POST', '/api/trash/trash', { body: { paths: ['v:/trashme.txt'] } });
+  check('trash move returns item id + originalPath', r.status === 200 && r.json.results[0].ok === true && /^[a-f0-9]{6,24}$/.test(r.json.results[0].id) && r.json.results[0].originalPath === 'v:/trashme.txt');
+  const tid = r.json.results[0].id;
+  check('trashed file is gone from listing', (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/trashme.txt'))).status === 404);
+  const afterTrash = (await req('GET', '/api/status')).json;
+  check('quota still counts trashed bytes', afterTrash.storage.usedBytes === beforeTrash && afterTrash.trash.files === 1 && afterTrash.trash.bytes === 16);
+  r = await req('GET', '/api/trash');
+  check('trash list shows item metadata', r.status === 200 && r.json.total === 1 && r.json.items[0].id === tid && r.json.items[0].name === 'trashme.txt' && !!r.json.items[0].deletedAt && r.json.bytes === 16);
+  r = await req('GET', '/api/storage');
+  check('breakdown counts trash in its own segment + quota', r.json.categories.find((c) => c.key === 'trash').bytes === 16 && r.json.usedBytes === r.json.nonTrashBytes + 16);
+  r = await req('GET', `/api/trash/raw?id=${tid}&download=1`);
+  check('trash raw serves content safely (text/plain + nosniff + attachment)', r.status === 200 && r.text === 'trash me please\n' && (r.headers.get('content-type') || '').startsWith('text/plain') && (r.headers.get('content-disposition') || '').startsWith('attachment') && r.headers.get('x-content-type-options') === 'nosniff');
+
+  // restore (no collision)
+  r = await req('POST', '/api/trash/restore', { body: { id: tid } });
+  check('restore returns file to original path', r.status === 200 && r.json.path === 'v:/trashme.txt');
+  r = await req('GET', '/api/fs/raw?path=' + encodeURIComponent('v:/trashme.txt'));
+  check('restored content intact', r.status === 200 && r.text === 'trash me please\n');
+  check('trash empty after restore', (await req('GET', '/api/trash')).json.total === 0);
+
+  // restore collision: without mode → 409; keep-both → " (1)"; replace → overwrite
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/trashme.txt'] } });
+  const tid2 = (await req('GET', '/api/trash')).json.items[0].id;
+  await req('POST', '/api/fs/write', { body: { path: 'v:/trashme.txt', content: 'newer file\n', create: true } });
+  r = await req('POST', '/api/trash/restore', { body: { id: tid2 } });
+  check('restore collision without mode → 409 conflict', r.status === 409 && r.json.conflict === 'trashme.txt');
+  r = await req('POST', '/api/trash/restore', { body: { id: tid2, mode: 'cancel' } });
+  check('restore collision mode cancel → cancelled:true', r.status === 200 && r.json.cancelled === true);
+  r = await req('POST', '/api/trash/restore', { body: { id: tid2, mode: 'keep-both' } });
+  check('restore collision keep-both → "trashme (1).txt"', r.status === 200 && r.json.name === 'trashme (1).txt');
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/trashme.txt'] } });
+  const tid3 = (await req('GET', '/api/trash')).json.items[0].id;
+  await req('POST', '/api/fs/write', { body: { path: 'v:/trashme.txt', content: 'newer file\n', create: true } });
+  r = await req('POST', '/api/trash/restore', { body: { id: tid3, mode: 'replace' } });
+  const rawAfterReplace = await req('GET', '/api/fs/raw?path=' + encodeURIComponent('v:/trashme.txt'));
+  check('restore collision replace → overwrites with trashed content + version bumped', r.status === 200 && r.json.name === 'trashme.txt' && r.json.version >= 2 && rawAfterReplace.text === 'newer file\n', `status=${r.status} json=${JSON.stringify(r.json)} text=${JSON.stringify(rawAfterReplace.text)}`);
+
+  // permanent delete + empty trash
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/trashme.txt'] } });
+  const tid4 = (await req('GET', '/api/trash')).json.items[0].id;
+  r = await req('POST', '/api/trash/delete', { body: { id: tid4 } });
+  check('permanent delete removes trash item', r.status === 200 && r.json.ok === true && (await req('GET', '/api/trash')).json.total === 0);
+  check('deleted trash raw is gone (404)', (await req('GET', `/api/trash/raw?id=${tid4}`)).status === 404);
+  await req('POST', '/api/fs/write', { body: { path: 'v:/e1.txt', content: '1', create: true } });
+  await req('POST', '/api/fs/write', { body: { path: 'v:/e2.txt', content: '22', create: true } });
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/e1.txt', 'v:/e2.txt'] } });
+  r = await req('POST', '/api/trash/empty', { body: {} });
+  check('empty trash removes all items', r.status === 200 && r.json.removed === 2 && (await req('GET', '/api/trash')).json.total === 0);
+  r = await req('POST', '/api/trash/trash', { body: { paths: ['v:/does-not-exist.txt'] } });
+  check('trashing a missing path reports ok:false without crashing', r.status === 200 && r.json.results[0].ok === false);
+  r = await req('POST', '/api/trash/restore', { body: { id: '../../etc' } });
+  check('bad trash id rejected 400', r.status === 400);
+
+  // --- media mime for preview ---
+  up = await upload('clip.mp4', Buffer.from('\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom', 'latin1'));
+  r = await req('GET', '/api/fs/raw?path=' + encodeURIComponent('v:/clip.mp4'));
+  check('video served inline as video/mp4 (no sniff risk)', r.status === 200 && r.headers.get('content-type') === 'video/mp4' && /^inline/.test(r.headers.get('content-disposition') || '') && r.headers.get('x-content-type-options') === 'nosniff');
+
+  // --- ZIP export + listing ---
+  await req('POST', '/api/fs/write', { body: { path: 'v:/ziptest/one.txt', content: 'one\n', create: true } }).catch(() => {});
+  r = await req('POST', '/api/fs/mkdir', { body: { dir: 'v:/', name: 'ziptest' } });
+  await req('POST', '/api/fs/write', { body: { path: 'v:/ziptest/one.txt', content: 'one\n', create: true } });
+  await req('POST', '/api/fs/write', { body: { path: 'v:/ziptest/two.txt', content: 'two two\n', create: true } });
+  r = await req('GET', '/api/zip?paths=' + encodeURIComponent('v:/ziptest'));
+  check('zip export returns application/zip + attachment', r.status === 200 && r.headers.get('content-type') === 'application/zip' && /^attachment/.test(r.headers.get('content-disposition') || ''));
+  const zipBuf = r.buf;
+  check('zip body starts with PK\\x03\\x04 and matches Content-Length', zipBuf.length > 30 && zipBuf[0] === 0x50 && zipBuf[1] === 0x4b && Number(r.headers.get('content-length')) === zipBuf.length);
+  // upload the exported zip back to the workspace to test the listing reader
+  up = await upload('exported.zip', zipBuf);
+  check('exported zip uploads back (round-trip)', up.stage === 'complete' && up.status === 200);
+  r = await req('GET', '/api/zip/list?path=' + encodeURIComponent('v:/exported.zip'));
+  check('zip listing reads central directory (names + sizes)', r.status === 200 && r.json.entries.length === 2 && r.json.entries.map((e) => e.name).sort().join(',') === 'ziptest/one.txt,ziptest/two.txt' && r.json.entries.every((e) => typeof e.size === 'number' && e.method === 0));
+  check('zip listing reports no truncation under the cap', r.json.truncated === false && typeof r.json.archiveBytes === 'number');
+  r = await req('GET', '/api/zip/list?path=' + encodeURIComponent('v:/ziptest/one.txt'));
+  check('zip listing on a non-zip → 400', r.status === 400 && /not a ZIP/.test(r.json.error || ''));
+  // trash excluded from workspace export + trash path refused
+  await req('POST', '/api/trash/trash', { body: { paths: ['v:/e1.txt'] } }).catch(() => {});
+  r = await req('GET', '/api/zip');
+  const constZip = r.buf;
+  up = await upload('whole-workspace.zip', constZip, { mode: 'keep-both' });
+  check('whole-workspace zip uploads for listing', up.status === 200 && !!(up.json && up.json.entry), JSON.stringify(up).slice(0, 240));
+  r = await req('GET', '/api/zip/list?path=' + encodeURIComponent(up.json.entry.path));
+  check('whole-workspace export excludes Trash entries', r.status === 200 && r.json.entries.length > 3 && r.json.entries.every((e) => !e.name.includes('.muse-trash')), JSON.stringify((r.json.entries || []).map((e) => e.name)).slice(0, 200));
+  r = await req('GET', '/api/zip?paths=' + encodeURIComponent('v:/.muse-trash'));
+  check('zip export of the Trash folder is refused 400', r.status === 400);
 
   const failedList = results.filter((l) => l.startsWith('FAIL'));
   console.log('\n' + results.join('\n'));

@@ -176,8 +176,8 @@ function renderStorage(root, st) {
       ${fsInfo ? meter(fsPct, 'Runtime filesystem used') : ''}
     </div>
     <div class="st-row">
-      <div class="st-lab">Trash <span class="muted">(counted separately from quota for now)</span></div>
-      <div class="st-val">${st.trash ? `${st.trash.files} item${st.trash.files === 1 ? '' : 's'} · ${fmtBytes(st.trash.bytes)} — Trash UI arrives in Phase 4` : '—'}</div>
+      <div class="st-lab">Trash <span class="muted">(counted in quota · restore or empty in Files → Trash)</span></div>
+      <div class="st-val">${st.trash ? `${st.trash.files} item${st.trash.files === 1 ? '' : 's'} · ${fmtBytes(st.trash.bytes)}` : '—'}</div>
     </div>
     <div class="muted st-captured">captured ${new Date(st.ts).toLocaleString('th-TH')} · workspace, runtime disk and host disk are three different numbers</div>`;
 }
@@ -193,7 +193,7 @@ function renderBreakdown(root) {
   const bd = sys.storage;
   if (!bd) { host.textContent = ''; return; }
   const cats = new Map((bd.categories || []).map((c) => [c.key, c]));
-  const total = bd.usedBytes + (cats.get('trash')?.bytes || 0);
+  const total = bd.usedBytes; // quota usage now includes Trash bytes
   const segs = ORDER.map((k) => ({ key: k, ...(cats.get(k) || { bytes: 0, files: 0 }) })).filter((c) => c.bytes > 0);
   const bar = segs.map((c) => `<span class="bk-seg" style="width:${total ? (c.bytes / total) * 100 : 0}%;background:${COLORS[c.key]}" title="${LABELS[c.key]}: ${fmtBytes(c.bytes)}"></span>`).join('');
   const legend = ORDER.map((k) => {
@@ -204,7 +204,7 @@ function renderBreakdown(root) {
   }).join('');
   const largest = (bd.largest || []).slice(0, 5).map((f) => `<div class="bk-file"><span class="bk-fname">${escapeHtml(f.name)}</span><span class="muted">${escapeHtml(f.path)}</span><span class="bk-fsize">${fmtBytes(f.size)}</span></div>`).join('');
   host.innerHTML = `
-    <h4>Storage breakdown <span class="muted">· captured ${new Date(bd.capturedAt).toLocaleTimeString('th-TH')} · workspace + trash = ${fmtBytes(total)} (quota ${fmtBytes(bd.usedBytes)} used)</span></h4>
+    <h4>Storage breakdown <span class="muted">· captured ${new Date(bd.capturedAt).toLocaleTimeString('th-TH')} · quota used ${fmtBytes(bd.usedBytes)} (includes Trash ${fmtBytes(bd.trashBytes || (cats.get('trash')?.bytes || 0))}) — segments sum to quota usage</span></h4>
     <div class="bk-bar" role="img" aria-label="Storage breakdown by type">${bar || '<span class="bk-empty">workspace ว่าง</span>'}</div>
     <div class="bk-legend">${legend}</div>
     ${largest ? `<h5>ไฟล์ใหญ่สุด</h5><div class="bk-files">${largest}</div>` : ''}`;

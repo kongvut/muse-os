@@ -15,6 +15,7 @@ import { currentLayout, loadLayout, saveLayout, validateLayoutPatch } from './la
 import { HttpError, json, jsonError, parseCookies, readBody, readJson, send } from './util.mjs';
 import { closeSession, completeTerminal, createSession, listSessions, loadTerminal, promptFor, runTerminal } from './terminal.mjs';
 import { addCustom, findCustom, initWallpapers, listCustom, removeCustom } from './wallpapers.mjs';
+import { collectEntries, listZip, prepareZip, streamZip } from './zip.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(HERE, '..', 'web');
@@ -29,6 +30,10 @@ const MIME = {
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', ico: 'image/x-icon' };
+const MEDIA_TYPES = {
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/x-m4v', mkv: 'video/x-matroska', ogv: 'video/ogg',
+  mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', opus: 'audio/ogg',
+};
 const TEXT_TYPES = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'html', 'htm', 'xml', 'css', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'h', 'cpp', 'hpp', 'sql', 'sh', 'bash', 'zsh', 'env', 'svg', 'gitignore', 'editorconfig', 'lock']);
 
 function publicMimeFor(name) {
@@ -36,6 +41,7 @@ function publicMimeFor(name) {
   const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : '';
   if (ext === 'pdf') return { type: 'application/pdf', inline: true };
   if (IMG_TYPES[ext]) return { type: IMG_TYPES[ext], inline: true };
+  if (MEDIA_TYPES[ext]) return { type: MEDIA_TYPES[ext], inline: true };
   if (TEXT_TYPES.has(ext)) return { type: 'text/plain; charset=utf-8', inline: true };
   return { type: 'application/octet-stream', inline: false };
 }
@@ -122,6 +128,8 @@ route('GET', '/api/storage', async ({ req, res }) => {
     usedBytes: st.storage.usedBytes,
     quotaBasis: st.storage.quotaBasis,
     runtimeFs: st.storage.runtimeFs,
+    trashBytes: bd.trashBytes,
+    nonTrashBytes: bd.nonTrashBytes,
     categories: bd.categories,
     largest: bd.largest,
   });
@@ -388,6 +396,109 @@ route('POST', '/api/layout', async ({ req, res }) => {
   await saveLayout(next);
   await audit({ action: 'layout.save', target: Object.keys(b).join(','), result: 'ok' });
   json(res, 200, next);
+});
+
+// ---- Trash (Phase 4: delete mode end-to-end) ----
+route('GET', '/api/trash', async ({ req, res }) => {
+  const items = await store.listTrash();
+  items.sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+  json(res, 200, { items, total: items.length, bytes: items.reduce((a, x) => a + (Number(x.size) || 0), 0) });
+});
+
+route('POST', '/api/trash/trash', async ({ req, res }) => {
+  const b = await readJson(req);
+  const paths = Array.isArray(b.paths) ? b.paths.filter((p) => typeof p === 'string') : [];
+  if (!paths.length) throw new HttpError(400, 'paths must be a non-empty array');
+  const results = [];
+  for (const p of paths) {
+    try { results.push({ path: p, ok: true, ...(await store.trashEntry(p)) }); }
+    catch (err) { results.push({ path: p, ok: false, error: err instanceof HttpError ? err.message : 'failed' }); }
+  }
+  const okCount = results.filter((r) => r.ok).length;
+  await audit({ action: 'trash.trash', target: paths.join(','), result: okCount ? 'ok' : 'rejected', note: `${okCount}/${paths.length}` });
+  json(res, 200, { results });
+});
+
+route('POST', '/api/trash/restore', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const e = await store.trashRestore(b.id, b.mode);
+    await audit({ action: 'trash.restore', target: String(b.id), result: 'ok', note: e.path || '' });
+    json(res, 200, e);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'trash.restore', target: String(b.id), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('POST', '/api/trash/delete', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const out = await store.trashDelete(b.id);
+    await audit({ action: 'trash.delete', target: String(b.id), result: 'ok' });
+    json(res, 200, out);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'trash.delete', target: String(b.id), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('POST', '/api/trash/empty', async ({ req, res }) => {
+  const out = await store.trashEmpty();
+  await audit({ action: 'trash.empty', target: null, result: 'ok', note: `${out.removed} removed` });
+  json(res, 200, out);
+});
+
+route('GET', '/api/trash/raw', async ({ req, res, url }) => {
+  const id = url.searchParams.get('id') || '';
+  const download = url.searchParams.get('download') === '1';
+  const { abs, meta } = await store.trashRawPath(id);
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st || !st.isFile()) throw new HttpError(404, 'trashed content is missing');
+  const mime = publicMimeFor(meta.name);
+  const headers = {
+    'Content-Type': mime.type,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=0, must-revalidate',
+    'Content-Disposition': `${download || !mime.inline ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+  };
+  res.writeHead(200, { ...headers, 'Content-Length': st.size });
+  createReadStream(abs).pipe(res);
+});
+
+// ---- ZIP export + ZIP contents listing ----
+route('GET', '/api/zip', async ({ req, res, url }) => {
+  const cfg = getConfig();
+  const paths = (url.searchParams.get('paths') || '').split(',').map((x) => x.trim()).filter(Boolean);
+  try {
+    const { entries } = await collectEntries(store, paths, { maxEntries: cfg.zipExportMaxEntries, maxBytes: cfg.zipExportMaxMiB * 1024 * 1024 });
+    const plan = await prepareZip(entries);
+    const base = (url.searchParams.get('name') || (paths.length === 1 ? paths[0].split('/').pop() || 'export' : 'workspace')).replace(/[^\w.\-]/g, '_') || 'export';
+    const filename = base.toLowerCase().endsWith('.zip') ? base : `${base}.zip`;
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Content-Length': plan.total,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+    await audit({ action: 'zip.export', target: paths.join(',') || 'v:/', result: 'ok', note: `${entries.length} entries, ${plan.total} bytes` });
+    await streamZip(res, plan);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'zip.export', target: paths.join(',') || 'v:/', result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('GET', '/api/zip/list', async ({ req, res, url }) => {
+  const vp = url.searchParams.get('path') || '';
+  const segs = store.parseVPath(vp);
+  const abs = store.absPath(segs);
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st || !st.isFile()) throw new HttpError(404, 'not found');
+  if (st.size > 512 * 1024 * 1024) throw new HttpError(413, 'archive is too large to list');
+  const out = await listZip(abs);
+  json(res, 200, { path: vp, ...out });
 });
 
 // ---- static files ----

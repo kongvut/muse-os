@@ -1,10 +1,19 @@
 // Shared UI primitives: toast, menus, dialogs (custom controls in OS visual language).
-export function toast(msg, { err = false, timeout = 3600 } = {}) {
+export function toast(msg, { err = false, timeout = 3600, action = null } = {}) {
   const host = document.getElementById('toasts');
   if (!host) return;
   const el = document.createElement('div');
   el.className = 'toast' + (err ? ' err' : '');
-  el.textContent = msg;
+  const span = document.createElement('span');
+  span.textContent = msg;
+  el.appendChild(span);
+  if (action && typeof action.onClick === 'function') {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label || 'เลิกทำ';
+    b.addEventListener('click', () => { el.remove(); action.onClick(); });
+    el.appendChild(b);
+    if (timeout < 8000) timeout = 8000;
+  }
   host.appendChild(el);
   setTimeout(() => el.remove(), timeout);
 }

@@ -4,6 +4,11 @@ import { openWindow } from './wm.js';
 import { kindOf } from './icons.js';
 import { fmtBytes, fmtTime, toast } from './ui.js';
 
+const VIDEO_EXT = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv']);
+const AUDIO_EXT = new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus']);
+const MD_EXT = new Set(['md', 'markdown']);
+function extOf(name) { const n = String(name).toLowerCase(); return n.includes('.') ? n.slice(n.lastIndexOf('.') + 1) : ''; }
+
 const TEXT_MAX = 2 * 1024 * 1024; // 2 MiB preview cap
 
 export function openPreview(vpath) {
@@ -30,10 +35,20 @@ async function load(win, root, vpath, name) {
   const bits = [fmtBytes(st.size), fmtTime(st.modified), st.path];
   if (st.version) bits.push(`v${st.version}`);
   for (const b of bits) { const s = document.createElement('span'); s.textContent = b; meta.appendChild(s); }
-  head.append(titleEl, meta);
+  const dlBtn = document.createElement('a');
+  dlBtn.className = 'btn pv-download'; dlBtn.textContent = 'ดาวน์โหลด';
+  dlBtn.href = rawUrl(vpath, { download: true });
+  dlBtn.setAttribute('download', st.name);
+  dlBtn.setAttribute('aria-label', `ดาวน์โหลด ${st.name}`);
+  head.append(titleEl, meta, dlBtn);
 
+  const ext = extOf(st.name);
   if (kind === 'image') return renderImage(head, body, st, vpath);
   if (kind === 'pdf') return renderPdf(head, body, st, vpath);
+  if (MD_EXT.has(ext)) return renderMarkdown(head, body, st, vpath);
+  if (VIDEO_EXT.has(ext)) return renderMedia(head, body, st, vpath, 'video');
+  if (AUDIO_EXT.has(ext)) return renderMedia(head, body, st, vpath, 'audio');
+  if (ext === 'zip') return renderZipList(head, body, st, vpath);
   if (kind === 'text') return renderText(head, body, st, vpath);
   return renderOther(body, st, kind);
 }
@@ -171,4 +186,160 @@ function renderOther(body, st, kind) {
   wrap.className = 'pv-details';
   wrap.append(note, dl);
   body.replaceChildren(wrap);
+}
+
+
+// ======================= Phase 4 previews =======================
+function escHtml(x) {
+  return String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Minimal, sanitised Markdown renderer: raw HTML is escaped first, so no HTML can pass through.
+// Images are shown as placeholders (never loaded); links open in a new tab with noopener.
+function mdInline(text) {
+  let t = escHtml(text);
+  t = t.replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`);
+  t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, src) => `<span class="md-img-ph" title="${src}">[รูป: ${alt || src}]</span>`);
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label, href) => {
+    const safe = /^(https?:|mailto:)/i.test(href) ? href : null;
+    return safe ? `<a href="${safe}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+  });
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  t = t.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  return t;
+}
+
+function mdToHtml(src) {
+  const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let inCode = false; let codeBuf = [];
+  let listType = null; let listBuf = [];
+  const flushList = () => { if (listType) { out.push(`<${listType}>${listBuf.map((li) => `<li>${mdInline(li)}</li>`).join('')}</${listType}>`); listType = null; listBuf = []; } };
+  let para = [];
+  const flushPara = () => { if (para.length) { out.push(`<p>${mdInline(para.join(' '))}</p>`); para = []; } };
+  for (const line of lines) {
+    if (/^```/.test(line)) {
+      if (inCode) { out.push(`<pre><code>${escHtml(codeBuf.join('\n'))}</code></pre>`); codeBuf = []; inCode = false; }
+      else { flushList(); flushPara(); inCode = true; }
+      continue;
+    }
+    if (inCode) { codeBuf.push(line); continue; }
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) { flushList(); flushPara(); out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flushList(); flushPara(); out.push('<hr>'); continue; }
+    const ul = /^\s*[-*+]\s+(.*)$/.exec(line);
+    const ol = /^\s*\d+\.\s+(.*)$/.exec(line);
+    if (ul || ol) {
+      flushPara();
+      const t = ul ? 'ul' : 'ol';
+      if (listType && listType !== t) flushList();
+      listType = t; listBuf.push((ul || ol)[1]); continue;
+    }
+    const bq = /^>\s?(.*)$/.exec(line);
+    if (bq) { flushList(); flushPara(); out.push(`<blockquote>${mdInline(bq[1])}</blockquote>`); continue; }
+    if (!line.trim()) { flushList(); flushPara(); continue; }
+    flushList();
+    para.push(line.trim());
+  }
+  if (inCode) out.push(`<pre><code>${escHtml(codeBuf.join('\n'))}</code></pre>`);
+  flushList(); flushPara();
+  return out.join('\n');
+}
+
+async function renderMarkdown(head, body, st, vpath) {
+  const wrapBtn = document.createElement('button');
+  wrapBtn.type = 'button'; wrapBtn.className = 'btn btn-ghost'; wrapBtn.textContent = 'แสดง: เรนเดอร์';
+  const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'raw HTML ถูกปิด · รูปภาพไม่โหลด (placeholder)';
+  head.append(note, wrapBtn);
+
+  const rendered = document.createElement('div');
+  rendered.className = 'pv-md';
+  const rawPre = document.createElement('pre');
+  rawPre.className = 'pv-text'; rawPre.hidden = true;
+  body.append(rendered, rawPre);
+
+  let content = '';
+  try {
+    const res = await fetch(rawUrl(vpath), { credentials: 'same-origin' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    content = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, TEXT_MAX));
+    if (buf.byteLength > TEXT_MAX || st.size > TEXT_MAX) content += '\n… (แสดงเฉพาะ 2 MiB แรก)';
+  } catch (e) { body.textContent = `อ่านไฟล์ไม่สำเร็จ: ${e.message}`; return; }
+  rendered.innerHTML = mdToHtml(content);
+  rawPre.textContent = content;
+  let mode = 'rendered';
+  wrapBtn.addEventListener('click', () => {
+    mode = mode === 'rendered' ? 'source' : 'rendered';
+    rendered.hidden = mode !== 'rendered';
+    rawPre.hidden = mode !== 'source';
+    wrapBtn.textContent = mode === 'rendered' ? 'แสดง: เรนเดอร์' : 'แสดง: ต้นฉบับ';
+  });
+}
+
+function renderMedia(head, body, st, vpath, kind) {
+  const note = document.createElement('span'); note.className = 'chip'; note.textContent = `${kind} — เล่นได้ถ้าเบราว์เซอร์รองรับ codec`;
+  head.appendChild(note);
+
+  const wrap = document.createElement('div'); wrap.className = 'pv-media';
+  const media = document.createElement(kind);
+  media.className = 'pv-player';
+  media.preload = 'metadata';
+  media.src = rawUrl(vpath);
+  const ctrl = document.createElement('div'); ctrl.className = 'pv-ctrl';
+  const play = document.createElement('button'); play.type = 'button'; play.className = 'btn'; play.textContent = '▶ เล่น';
+  play.setAttribute('aria-label', 'เล่น/หยุด');
+  const seek = document.createElement('input'); seek.type = 'range'; seek.className = 'slider pv-seek'; seek.min = '0'; seek.max = '100'; seek.step = '0.1'; seek.value = '0';
+  seek.setAttribute('aria-label', 'ตำแหน่ง');
+  const timeEl = document.createElement('span'); timeEl.className = 'pv-time'; timeEl.textContent = '0:00 / 0:00';
+  const mute = document.createElement('button'); mute.type = 'button'; mute.className = 'btn'; mute.textContent = '🔊'; mute.setAttribute('aria-label', 'ปิด/เปิดเสียง');
+  ctrl.append(play, seek, timeEl, mute);
+  const errBox = document.createElement('div'); errBox.className = 'pv-media-err'; errBox.hidden = true;
+  wrap.append(media, ctrl, errBox);
+  body.appendChild(wrap);
+
+  const fmtT = (s) => { if (!Number.isFinite(s)) return '0:00'; const m = Math.floor(s / 60); const ss = Math.floor(s % 60); return `${m}:${String(ss).padStart(2, '0')}`; };
+  const updTime = () => { timeEl.textContent = `${fmtT(media.currentTime)} / ${fmtT(media.duration)}`; };
+  play.addEventListener('click', () => { if (media.paused) media.play().catch(() => {}); else media.pause(); });
+  media.addEventListener('play', () => { play.textContent = '⏸ หยุด'; });
+  media.addEventListener('pause', () => { play.textContent = '▶ เล่น'; });
+  media.addEventListener('timeupdate', () => { updTime(); if (media.duration) seek.value = String((media.currentTime / media.duration) * 100); });
+  media.addEventListener('loadedmetadata', updTime);
+  seek.addEventListener('input', () => { if (media.duration) media.currentTime = (Number(seek.value) / 100) * media.duration; });
+  mute.addEventListener('click', () => { media.muted = !media.muted; mute.textContent = media.muted ? '🔇' : '🔊'; });
+  media.addEventListener('error', () => {
+    ctrl.hidden = true; media.hidden = true; errBox.hidden = false;
+    errBox.textContent = '';
+    const p = document.createElement('p');
+    p.textContent = 'เบราว์เซอร์นี้เล่นไฟล์นี้ไม่ได้ (codec ไม่รองรับ) — ดาวน์โหลดไฟล์ไปเปิดด้วยโปรแกรมอื่นได้';
+    const a = document.createElement('a'); a.className = 'btn'; a.textContent = 'ดาวน์โหลด'; a.href = rawUrl(vpath, { download: true }); a.setAttribute('download', st.name);
+    errBox.append(p, a);
+  });
+}
+
+async function renderZipList(head, body, st, vpath) {
+  const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'ZIP listing — metadata only (ไม่คลายไฟล์) · สูงสุด 1,000 entries';
+  head.appendChild(note);
+  const box = document.createElement('div'); box.className = 'pv-zip';
+  box.textContent = 'กำลังอ่าน ZIP…';
+  body.appendChild(box);
+  try {
+    const data = await api(`/api/zip/list?path=${encodeURIComponent(vpath)}`);
+    box.replaceChildren();
+    const info = document.createElement('div'); info.className = 'muted pv-zip-info';
+    info.textContent = `${data.entries.length}${data.truncated ? ` (แสดง ${data.entries.length} จาก ${data.totalEntries})` : ''} entries · archive ${fmtBytes(data.archiveBytes)}`;
+    box.appendChild(info);
+    for (const e of data.entries) {
+      const row = document.createElement('div'); row.className = 'pv-zip-row';
+      const n = document.createElement('span'); n.className = 'pv-zip-name'; n.textContent = e.name;
+      const sz = document.createElement('span'); sz.className = 'pv-zip-size'; sz.textContent = fmtBytes(e.size);
+      const dt = document.createElement('span'); dt.className = 'muted pv-zip-date'; dt.textContent = fmtTime(e.modified);
+      row.append(n, sz, dt);
+      box.appendChild(row);
+    }
+    if (data.truncated) { const t = document.createElement('div'); t.className = 'muted'; t.textContent = `… แสดงเฉพาะ ${data.entries.length} entries แรก`; box.appendChild(t); }
+  } catch (e) {
+    box.textContent = `อ่าน ZIP ไม่สำเร็จ: ${e.message}`;
+  }
 }

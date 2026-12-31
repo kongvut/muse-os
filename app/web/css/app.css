@@ -442,3 +442,48 @@ html.no-anim * { transition: none !important; animation: none !important; }
   .status-summary { max-width: calc(100vw - 20px); flex-wrap: wrap; row-gap: 4px; column-gap: 8px; justify-content: flex-end; }
   .ss-meters { flex-wrap: wrap; row-gap: 3px; }
 }
+
+/* ======================= Phase 4: Trash badge, toast action, ZIP progress ======================= */
+.trash-btn { position: relative; }
+.trash-badge { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: .6rem; font-weight: 700; line-height: 15px; text-align: center; pointer-events: none; }
+.toast-act { margin-left: 10px; border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 6px; padding: 1px 8px; font: inherit; font-weight: 700; cursor: pointer; }
+.toast-act:hover { background: rgba(255, 255, 255, .15); }
+.zip-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: .76rem; }
+.zip-txt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.zip-track { flex: 1; height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.zip-fill { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 4px; transition: width .15s linear; }
+
+/* ======================= Phase 4: Preview (Markdown, media, ZIP) ======================= */
+.pv-download { margin-left: auto; text-decoration: none; }
+.pv-md { overflow: auto; padding: 14px 18px; font-size: .92rem; line-height: 1.65; flex: 1; min-height: 0; }
+.pv-md h1, .pv-md h2, .pv-md h3, .pv-md h4 { margin: .9em 0 .4em; line-height: 1.25; }
+.pv-md h1 { font-size: 1.5rem; } .pv-md h2 { font-size: 1.28rem; } .pv-md h3 { font-size: 1.1rem; }
+.pv-md p { margin: .5em 0; }
+.pv-md code { font-family: "Geist Mono", ui-monospace, monospace; font-size: .86em; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.pv-md pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-panel); padding: 10px 12px; overflow: auto; }
+.pv-md pre code { background: transparent; padding: 0; }
+.pv-md blockquote { margin: .6em 0; padding: 4px 12px; border-left: 3px solid var(--accent-2); color: var(--muted); }
+.pv-md a { color: var(--accent); }
+.pv-md hr { border: 0; border-top: 1px solid var(--border); margin: 1em 0; }
+.pv-md ul, .pv-md ol { padding-left: 1.4em; margin: .4em 0; }
+.md-img-ph { display: inline-block; border: 1px dashed var(--border); border-radius: 6px; padding: 2px 8px; font-size: .82em; color: var(--muted); background: var(--surface-2); }
+.pv-media { display: flex; flex-direction: column; gap: 8px; padding: 12px; flex: 1; min-height: 0; align-items: center; justify-content: center; }
+.pv-player { max-width: 100%; max-height: 70%; border-radius: var(--r-panel); background: #000; }
+audio.pv-player { width: 100%; background: transparent; }
+.pv-ctrl { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 560px; }
+.pv-seek { flex: 1; }
+.pv-time { font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-media-err { text-align: center; font-size: .85rem; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.pv-zip { overflow: auto; padding: 8px 12px; font-family: "Geist Mono", ui-monospace, monospace; font-size: .76rem; flex: 1; min-height: 0; }
+.pv-zip-info { margin-bottom: 6px; }
+.pv-zip-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border); align-items: baseline; }
+.pv-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-zip-size { text-align: right; }
+.pv-zip-date { white-space: nowrap; }
+
+/* ======================= Phase 4: Settings registry ======================= */
+.set-registry { display: flex; flex-direction: column; gap: 6px; }
+.reg-card { border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface-2); padding: 7px 10px; }
+.reg-head { display: flex; gap: 8px; align-items: baseline; font-size: .84rem; }
+.reg-head code { font-family: "Geist Mono", ui-monospace, monospace; font-size: .72rem; color: var(--muted); }
+.reg-meta { font-size: .72rem; color: var(--muted); margin-top: 2px; }
