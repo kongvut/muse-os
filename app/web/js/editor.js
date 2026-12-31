@@ -60,8 +60,10 @@ function loadVendor() {
         typescript: '/vendor/editor/ts.worker.js', javascript: '/vendor/editor/ts.worker.js',
       };
       window.MonacoEnvironment = {
-        getWorkerUrl(moduleId, label) {
-          return workers[label] || workers.editorWorkerService;
+        // Monaco 0.58's default factory wraps workers in a blob: URL, which the CSP
+        // (script-src 'self') blocks; hand it the same-origin module worker directly.
+        getWorker(moduleId, label) {
+          return new Worker(workers[label] || workers.editorWorkerService, { type: 'module', name: label });
         },
       };
       const mod = await import('/vendor/editor/muse-editor.js');
@@ -263,6 +265,13 @@ function onSettingsChanged(ev) {
 }
 
 // ---------------- tabs ----------------
+function updateWindowTitle() {
+  if (!win) return;
+  const t = activeTab;
+  const title = t ? `เอดิเตอร์ — ${t.name}${t.dirty ? ' •' : ''}` : 'เอดิเตอร์';
+  if (win.title !== title) win.setTitle(title);
+}
+
 function updateTabsUI() {
   tabsEl.replaceChildren();
   for (const t of tabs) {
@@ -291,6 +300,7 @@ function updateTabsUI() {
   add.type = 'button'; add.className = 'ed-tab-new'; add.textContent = '+'; add.title = 'เปิดไฟล์ในแท็บใหม่ (เปิดจากแอปไฟล์)';
   add.addEventListener('click', () => toast('เปิดไฟล์จากแอปไฟล์เพื่อเพิ่มแท็บ'));
   tabsEl.appendChild(add);
+  updateWindowTitle();
 }
 
 function setActive(tab) {

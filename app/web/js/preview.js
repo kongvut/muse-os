@@ -20,6 +20,26 @@ export function openPreview(vpath) {
   return win;
 }
 
+/** Opened from the desktop/dock icon: an empty Preview window that points at Files. */
+export function openPreviewWindow() {
+  const root = document.createElement('div');
+  root.className = 'pv';
+  root.innerHTML = `
+    <div class="pv-empty">
+      <div class="pv-empty-box">
+        <strong>ยังไม่ได้เลือกไฟล์</strong>
+        <span>เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก) เพื่อดูตัวอย่างรูปภาพ · PDF · ข้อความ · Markdown · วิดีโอ/เสียง · รายการใน ZIP</span>
+        <button type="button" class="btn btn-accent" data-act="open-files">เปิดแอปไฟล์</button>
+      </div>
+    </div>`;
+  const win = openWindow({ appId: 'preview', title: 'ดูตัวอย่าง', width: 720, height: 560, minWidth: 320, minHeight: 240, singleton: false, content: root });
+  root.querySelector('[data-act=open-files]').addEventListener('click', async () => {
+    const m = await import('./files.js');
+    m.openFilesWindow('v:/');
+  });
+  return win;
+}
+
 async function load(win, root, vpath, name) {
   const head = document.createElement('div'); head.className = 'pv-head';
   const body = document.createElement('div'); body.className = 'pv-body';

@@ -339,7 +339,7 @@ async function main() {
   check('term rm -r moves to trash silently', r.status === 200 && r.json.output === '' && (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/workcopy'))).status === 404);
   check('term rm -r landed in .muse-trash', existsSync(path.join(dir, 'workspace', '.muse-trash')));
   r = await term('quota');
-  check('term quota states base and numbers', /Workspace quota/.test(r.json.output) && /Basis/.test(r.json.output));
+  check('term quota states base and numbers (Trash counted)', /Workspace quota/.test(r.json.output) && /Basis/.test(r.json.output) && /Trash is enabled/.test(r.json.output));
   r = await term('df -h');
   check('term df -h lists workspace + runtime', r.json.output.includes('workspace (quota)') && r.json.output.includes('runtime'));
   r = await term('free -h');
@@ -374,6 +374,15 @@ async function main() {
   check('completion suggests paths (folders with /)', r.json.kind === 'path' && r.json.candidates.includes('work/'));
   r = await req('POST', '/api/terminal/run', { body: { id: 'nope', line: 'ls' } });
   check('unknown terminal session → 404', r.status === 404);
+  for (let i = 0; i < 6; i++) await req('POST', '/api/terminal/session', { body: {} });
+  r = await req('POST', '/api/terminal/session', { body: {} });
+  check('terminal session cap enforced (409 at 8 sessions)', r.status === 409);
+  const capSessions = (await req('GET', '/api/terminal/sessions')).json.sessions;
+  const closingId = capSessions[capSessions.length - 1].id;
+  r = await req('POST', '/api/terminal/close', { body: { id: closingId } });
+  const afterClose = (await req('GET', '/api/terminal/sessions')).json.sessions;
+  const recreated = await req('POST', '/api/terminal/session', { body: {} });
+  check('terminal session close removes it and frees a slot (id not reused)', r.status === 200 && r.json.ok === true && !afterClose.some((s) => s.id === closingId) && recreated.status === 200 && recreated.json.id !== closingId);
 
   // --- vendor assets served locally, guard checks in the bundle ---
   r = await req('GET', '/vendor/editor/muse-editor.js', { noCookie: true });
@@ -387,6 +396,9 @@ async function main() {
   check('vendor bundle has no importScripts worker bootstrap', !/importScripts\s*\(/.test(vend));
   r = await req('GET', '/js/editor.js', { noCookie: true });
   check('editor frontend module served', r.status === 200 && r.text.includes('loadVendor'));
+  check('editor frontend source wires Monaco to a same-origin Worker (source guard)', r.text.includes('getWorker(') && !r.text.includes('getWorkerUrl'));
+  r = await req('GET', '/favicon.svg', { noCookie: true });
+  check('favicon served (no /favicon.ico 404)', r.status === 200 && /image\/svg\+xml/.test(r.headers.get('content-type') || ''));
   r = await req('GET', '/js/terminal.js', { noCookie: true });
   check('terminal frontend module served', r.status === 200 && r.text.includes('openTerminalWindow'));
 

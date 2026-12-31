@@ -27,9 +27,11 @@ let chain = Promise.resolve();
 export async function loadTerminal() {
   try {
     const raw = JSON.parse(await fs.readFile(SESSIONS_PATH, 'utf8'));
-    db = { sessions: Array.isArray(raw.sessions) ? raw.sessions : [] };
+    const sessions = Array.isArray(raw.sessions) ? raw.sessions : [];
+    const maxId = Math.max(0, ...sessions.map((s) => Number(String(s.id).replace(/^t/, '')) || 0));
+    db = { sessions, seq: Math.max(Number(raw.seq) || 0, maxId) };
   } catch {
-    db = { sessions: [] };
+    db = { sessions: [], seq: 0 };
   }
   return db;
 }
@@ -44,10 +46,9 @@ function persist() {
 }
 
 function newId() {
-  let n = 1;
-  const ids = new Set(db.sessions.map((s) => s.id));
-  while (ids.has(`t${n}`)) n += 1;
-  return `t${n}`;
+  // Monotonic (persisted seq): never reuse a closed id, so a stale window/layout entry can't alias a new session.
+  db.seq = Math.max(Number(db.seq) || 0, 0) + 1;
+  return `t${db.seq}`;
 }
 
 export function listSessions() {
@@ -56,8 +57,7 @@ export function listSessions() {
 
 export async function createSession() {
   if (db.sessions.length >= MAX_SESSIONS) {
-    // recycle the oldest session slot
-    db.sessions.shift();
+    throw new HttpError(409, `terminal session limit reached (${MAX_SESSIONS}) — close a session first`);
   }
   const s = { id: newId(), cwd: 'v:/', history: [], created: new Date().toISOString() };
   db.sessions.push(s);
@@ -379,7 +379,7 @@ const handlers = {
     const used = st.storage.usedBytes;
     const quota = st.storage.quotaBytes;
     const pct = quota ? ((used / quota) * 100).toFixed(2) : '0.00';
-    return `Workspace quota: ${bytesLabel(quota)}\nUsed:             ${bytesLabel(used)} (${pct}%)\nAvailable:        ${bytesLabel(Math.max(0, quota - used))}\nBasis:            ${st.storage.quotaBasis}${cfg.measuredFilesystemBytes ? ` — half of ${bytesLabel(cfg.measuredFilesystemBytes)} measured at ${cfg.measuredFilesystemPath}` : ''}\nTrashed items still count toward the quota once Trash is enabled.`;
+    return `Workspace quota: ${bytesLabel(quota)}\nUsed:             ${bytesLabel(used)} (${pct}%)\nAvailable:        ${bytesLabel(Math.max(0, quota - used))}\nBasis:            ${st.storage.quotaBasis}${cfg.measuredFilesystemBytes ? ` — half of ${bytesLabel(cfg.measuredFilesystemBytes)} measured at ${cfg.measuredFilesystemPath}` : ''}\nTrash is enabled: trashed items still count toward this quota — restore or empty them in Files > Trash.`;
   },
   'clear': () => ({ clear: true, output: '' }),
   'history': (ctx) => {

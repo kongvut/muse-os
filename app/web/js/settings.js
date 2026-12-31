@@ -37,7 +37,28 @@ function seg(options, current, onPick) {
   return el;
 }
 
+// Rendering replaces the whole settings pane; carry keyboard focus across the rebuild.
+function focusPath(root, el) {
+  const path = [];
+  let n = el;
+  while (n && n !== root) {
+    const p = n.parentElement;
+    if (!p) return null;
+    path.unshift([...p.children].indexOf(n));
+    n = p;
+  }
+  return n === root ? path : null;
+}
+
+function nodeAtPath(root, path) {
+  let n = root;
+  for (const i of path) { n = n.children[i]; if (!n) return null; }
+  return n;
+}
+
 function render(root, ctx) {
+  const active = document.activeElement;
+  const fpath = active && root.contains(active) ? focusPath(root, active) : null;
   root.replaceChildren();
   const s = ctx.settings;
   const cfg = ctx.config;
@@ -229,6 +250,7 @@ function render(root, ctx) {
   ];
   for (const ln of lines) { const p = document.createElement('p'); p.style.margin = '0 0 4px'; p.textContent = ln; about.appendChild(p); }
   root.appendChild(about);
+  if (fpath) { const el = nodeAtPath(root, fpath); if (el && typeof el.focus === 'function') el.focus({ preventScroll: true }); }
 }
 
 // ---------- Storage panel (numbers come from /api/storage — same source as System) ----------
@@ -273,24 +295,30 @@ async function fillStorage(box, ctx) {
 // ---------- Audit log viewer ----------
 let auditLimit = 50;
 async function fillAudit(box) {
-  box.replaceChildren();
-  const bar = document.createElement('div');
-  bar.className = 'set-audit-bar';
-  const sel = document.createElement('select');
-  sel.className = 'input'; sel.setAttribute('aria-label', 'จำนวน audit entries');
-  for (const n of [50, 200, 500]) {
-    const o = document.createElement('option'); o.value = String(n); o.textContent = `ล่าสุด ${n}`; if (n === auditLimit) o.selected = true; sel.appendChild(o);
+  // Reuse the controls across refreshes so changing the limit does not drop focus.
+  let bar = box.querySelector('.set-audit-bar');
+  let list = box.querySelector('.set-audit-list');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.className = 'set-audit-bar';
+    const sel = document.createElement('select');
+    sel.className = 'input'; sel.setAttribute('aria-label', 'จำนวน audit entries');
+    for (const n of [50, 200, 500]) {
+      const o = document.createElement('option'); o.value = String(n); o.textContent = `ล่าสุด ${n}`; if (n === auditLimit) o.selected = true; sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => { auditLimit = Number(sel.value); fillAudit(box); });
+    const ref = document.createElement('button');
+    ref.type = 'button'; ref.className = 'btn'; ref.textContent = 'รีเฟรช';
+    ref.addEventListener('click', () => fillAudit(box));
+    bar.append(sel, ref);
+    box.appendChild(bar);
   }
-  sel.addEventListener('change', () => { auditLimit = Number(sel.value); fillAudit(box); });
-  const ref = document.createElement('button');
-  ref.type = 'button'; ref.className = 'btn'; ref.textContent = 'รีเฟรช';
-  ref.addEventListener('click', () => fillAudit(box));
-  bar.append(sel, ref);
-  box.appendChild(bar);
-  const list = document.createElement('div');
-  list.className = 'set-audit-list';
+  if (!list) {
+    list = document.createElement('div');
+    list.className = 'set-audit-list';
+    box.appendChild(list);
+  }
   list.textContent = 'กำลังโหลด…';
-  box.appendChild(list);
   try {
     const data = await api(`/api/audit?limit=${auditLimit}`);
     list.replaceChildren();

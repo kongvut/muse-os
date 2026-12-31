@@ -658,7 +658,6 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     if (ev.dataTransfer.getData('application/x-muse-paths')) {
       ev.preventDefault();
       const paths = JSON.parse(ev.dataTransfer.getData('application/x-muse-paths'));
-      if (!paths.every((p) => p === st.path || !p.startsWith(st.path + '/') || true)) return;
       return moveTo(paths, st.path);
     }
     if (ev.dataTransfer.items && ev.dataTransfer.items.length) {

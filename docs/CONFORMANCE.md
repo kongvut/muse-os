@@ -28,7 +28,7 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   189-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   193-check harness: launch temp instance, exercise actions + security
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -84,7 +84,7 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 | §9.1 CSP + local bundling; no CDN, no `importScripts` | CSP header in `server.mjs`; fonts + svg local; harness greps assets |
 | §9.5 no background daemon in the page; server acts on request only | server is request-driven; shell polls status 30 s |
 
-## Honest gaps / disclosures (through Phase 2)
+## Honest gaps / disclosures (through Phase 4)
 
 - **Host read-only (`host:/`)**: not exposed; `hostReadOnlyMount: auto` resolves to "no host
   location" because this standalone runtime does not expose a host scope. Terminal `ls host:/`
@@ -107,8 +107,13 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 - **ZIP listing** reads the central directory only (never extracts), capped at 1,000 entries
   and refusing archives > 512 MiB or directories > 16 MiB.
 - **`rm`/`rmdir` in the terminal** move items into the workspace `.muse-trash/` folder (hidden
-  from listings, meta.json per item) as groundwork shared with Phase 4; the Trash UI/restore is
-  not built yet, and trashed bytes are not yet counted in quota (terminal `quota` says so).
+  from listings, meta.json per item); the Files → Trash view restores or permanently deletes
+  them, and trashed bytes are counted in quota (terminal `quota` states this).
+- **Terminal sessions**: up to 8 sessions persist in `terminal.json` (`MAX_SESSIONS`); the
+  chip row has `+ session` and `× session` (`POST /api/terminal/close`, history removed).
+  Creating a 9th session is refused with 409 instead of silently recycling a live one;
+  session ids are monotonic (persisted `seq`) so a closed id is never reused; outputs are not
+  replayed on reopen (only history).
 - **Folder drag-and-drop** is not supported; the Files drop zone says so instead of failing silently.
 - **Settings** are persisted server-side and validated; invalid values are rejected and the
   previous value kept.
@@ -140,7 +145,8 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
   session id, cwd and history come from the server), and Editor tabs (saved paths only — an
   unsaved draft is offered via the draft dialog and labelled as a draft). Settings/System/
   Preview windows are not restored, and restore is skipped below 720 px (phones open apps
-  full-screen). Geometry is clamped to the viewport on restore.
+  full-screen). Geometry is saved on desktop widths only, so phone sheet sizes never overwrite
+  the desktop layout; geometry is clamped to the viewport on restore.
 - **Custom wallpaper**: PNG/JPEG/WebP/GIF only (magic-byte sniffed), ≤ 8 MiB, stored under
   `DATA_DIR/wallpapers/`, served from `/api/wallpaper/file/<id>` with `image/*` + nosniff
   (owner-gated). Deleting the active custom wallpaper falls back to the `cream` preset; a
@@ -169,9 +175,47 @@ Fixes made after real use, each verified in the browser afterwards:
 - **System / Settings**: largest-file rows and storage panels no longer overflow at 390 px
   (ellipsis + overflow-wrap) — both now measure 390/390 scrollWidth at phone width.
 
+## Second polish pass (owner walkthrough: "บางจุดยังเก็บงานไม่ละเอียด")
+
+Fixes and small own improvements, each re-verified in the browser afterwards:
+
+- **Editor worker CSP fix (P1)**: Monaco 0.58's default worker factory wraps workers in a
+  `blob:` URL, which the `script-src 'self'` CSP blocked (console error on every Editor open,
+  contradicting the "no blob worker" disclosure). `MonacoEnvironment.getWorker` now returns
+  the same-origin module worker directly; `editor.worker.js` and `ts.worker.js` are fetched
+  from `/vendor/editor/` with no CSP errors.
+- **Mobile layout corruption (P1)**: window geometry was saved while < 720 px, writing
+  full-screen phone sheets into `layout.json` and restoring tiny windows on desktop. Layout
+  saves are now desktop-only; opening apps on a phone leaves the desktop layout intact, and
+  windows opened under 720 px re-layout to their default desktop size when the viewport
+  widens past the breakpoint.
+- **Terminal quota text + docs (P1)**: `quota` still said Trash "once enabled" (Trash is
+  enabled and counted); the CONFORMANCE "rm/rmdir … not built yet" disclosure was stale too.
+  Both now describe the current Trash behaviour.
+- **Console cleanliness (P1)**: added `/favicon.svg` + `<link rel="icon">` (killed the
+  `/favicon.ico` 404 on every load) and `autocomplete="current-password"` on the lock input.
+- **Status summary label (P1)**: `area 0.0%` → `พื้นที่ 0.0%` + Thai tooltip.
+- **Preview app icon (own idea)**: the desktop/launcher icon no longer only toasts — it opens
+  an empty Preview window with a hint and an "เปิดแอปไฟล์" button (mirrors the Editor empty state).
+- **Editor window title (own idea)**: title follows the active tab
+  (`เอดิเตอร์ — notes.md`, `•` while dirty).
+- **Lock screen (own idea)**: a lock button in the status-summary quick actions calls
+  `POST /api/logout` and returns to the lock screen (there was no UI to lock the space).
+- **Terminal sessions (own idea)**: `× session` chip closes the current session (confirm
+  dialog when it has history; English-only like the rest of the Terminal); opening the
+  Terminal picks the newest existing session; initial window titles include the cwd; the
+  8-session cap now returns 409 instead of silently recycling a session that may be open.
+- **Settings keyboard focus**: re-rendering settings (every save) used to drop focus to
+  `<body>`; the control keeps focus across the rebuild, and the audit log controls are reused
+  instead of rebuilt when changing the limit / refreshing.
+- **Mobile titlebar**: the maximize button (a no-op on full-screen phone sheets) is hidden
+  below 720 px.
+- **Cleanups**: context-menu Escape listener is removed when the menu closes (was leaked per
+  open); dead `|| true` condition removed from Files drag-drop.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **189/189**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **193/193**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -180,7 +224,9 @@ Fixes made after real use, each verified in the browser afterwards:
   Empty Trash → missing-path ok:false → bad id 400), breakdown includes trash and reconciles,
   video/mp4 served inline with nosniff, ZIP export (application/zip, PK header, exact
   Content-Length, round-trip upload, listing names/sizes/method), ZIP listing on non-zip → 400,
-  whole-workspace export excludes Trash, zip of `v:/.muse-trash` refused 400.
+  whole-workspace export excludes Trash, zip of `v:/.muse-trash` refused 400, terminal session
+  cap 409 + close frees a slot, terminal quota names Trash, favicon served, editor frontend
+  source guard for a same-origin Monaco Worker (execution is browser-verified below).
 - **Browser-verified** (headless Chromium, desktop, dark theme; all earlier steps re-passed):
   - Files: Delete key trashes selection → toast with **เลิกทำ** button restores it; Trash badge
     appears after refresh (1 · "1 รายการ · 24 B"); Trash view lists items with scope text and
@@ -202,6 +248,20 @@ Fixes made after real use, each verified in the browser afterwards:
   hidden-button rule, per-location empty states, read-only Recent menu, Trash chip navigation,
   Preview open-in-editor, Editor empty hint, Terminal titles, 390 px overflow fixes — all with
   zero console errors.
+- **Second polish pass verified in the browser** (headless Chromium, light + dark, 1280 px and
+  390 px): Editor opens `app.js` with `editor.worker.js` + `ts.worker.js` fetched same-origin
+  and zero CSP errors; title `เอดิเตอร์ — app.js` gains `•` while dirty and clears on save;
+  Preview icon opens the empty window and its button opens Files; Settings switch keeps focus
+  across the re-render (Space toggles twice), a control below the storage panel (Vim mode)
+  keeps focus too, and the audit select keeps focus on change; Terminal `quota` shows the
+  Trash line, `+ session` opens t2, `× session` closes it and removes it server-side (the next
+  session gets a fresh id), initial title includes the cwd; lock button → lock screen → login
+  works with no 401 poll race; at 390 px the max button is hidden, the Preview empty state has
+  no overflow, the Terminal chip row scrolls horizontally, and opening Files leaves the saved
+  desktop layout (700×500 at 30,40) untouched, which restores exactly on desktop; widening the
+  viewport without reload snaps a phone-opened Files window to 880×580 at 24,24; status summary
+  reads `พื้นที่ 0.0%`; zero console errors/warnings (dark + light; only a Chromium verbose note
+  about the lock form's missing username field remains).
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes, playback with real media files and a
   browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions.

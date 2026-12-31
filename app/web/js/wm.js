@@ -11,7 +11,23 @@ const isMobile = () => window.matchMedia('(max-width: 719px)').matches;
 
 function emit() { window.dispatchEvent(new CustomEvent('wm:change')); }
 
-export function initWM(hostEl) { host = hostEl; }
+export function initWM(hostEl) {
+  host = hostEl;
+  const mq = window.matchMedia('(max-width: 719px)');
+  mq.addEventListener?.('change', () => {
+    if (mq.matches) return;
+    for (const w of wins) {
+      if (!w.openedOnMobile) continue;
+      w.openedOnMobile = false;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      w.el.style.width = `${Math.min(w.width, vw - 24)}px`;
+      w.el.style.height = `${Math.min(w.height, vh - 24)}px`;
+      w.el.style.left = '24px';
+      w.el.style.top = '24px';
+    }
+    emit();
+  });
+}
 
 export function listWindows() { return wins.map((w) => ({ id: w.id, appId: w.appId, title: w.title, minimized: w.minimized, focused: w === focusedWin() })); }
 
@@ -28,7 +44,7 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
   }
   const win = {
     id: ++seq, appId, title, singleton, minimized: false, maximized: false, prevRect: null,
-    width, height, minWidth, minHeight, el: null, bodyEl: null, titleEl: null,
+    width, height, minWidth, minHeight, el: null, bodyEl: null, titleEl: null, openedOnMobile: isMobile(),
   };
   const el = document.createElement('div');
   el.className = 'win';

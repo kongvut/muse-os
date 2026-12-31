@@ -3,7 +3,7 @@
 // focus is never lost (a disabled input drops browser focus and refocus before re-enable is a no-op).
 import { api } from './api.js';
 import { openWindow } from './wm.js';
-import { toast } from './ui.js';
+import { dialog, toast } from './ui.js';
 
 const windows = new Map(); // sessionId -> entry
 const CHIPS = ['help', 'ls -l', 'pwd', 'tree', 'df -h', 'quota', 'status', 'clear'];
@@ -45,7 +45,7 @@ export async function openTerminalWindow() {
   if (!sessions.length) {
     try { sessions = [await api('/api/terminal/session', { method: 'POST' })]; } catch (e) { toast(`สร้างเซสชันไม่สำเร็จ: ${e.message}`, { err: true }); return null; }
   }
-  return openSessionWindow(sessions[0]);
+  return openSessionWindow(sessions[sessions.length - 1]);
 }
 
 export async function openNewTerminalSession() {
@@ -82,7 +82,7 @@ export function openSessionWindow(session, opts = {}) {
     histIdx: null, queue: Promise.resolve(), closed: false,
   };
 
-  const win = openWindow({ appId: 'terminal', title: `Terminal — ${session.id}`, width: opts.w || 720, height: opts.h || 420, minWidth: 300, minHeight: 200, singleton: false, content: root, x: opts.x, y: opts.y });
+  const win = openWindow({ appId: 'terminal', title: `Terminal — ${session.id} · ${session.cwd}`, width: opts.w || 720, height: opts.h || 420, minWidth: 300, minHeight: 200, singleton: false, content: root, x: opts.x, y: opts.y });
   windows.set(st.id, { win, st });
 
   function scrollBottom() { scrollEl.scrollTop = scrollEl.scrollHeight; }
@@ -217,6 +217,23 @@ export function openSessionWindow(session, opts = {}) {
   addBtn.title = 'New terminal session (independent directory + history)';
   addBtn.addEventListener('click', () => openNewTerminalSession());
   chipsEl.appendChild(addBtn);
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button'; closeBtn.className = 'term-chip'; closeBtn.textContent = '× session';
+  closeBtn.title = 'Close this session (removes its command history)';
+  closeBtn.addEventListener('click', async () => {
+    if (st.history.length) {
+      const r = await dialog({
+        title: `Close session ${st.id}?`,
+        text: 'Its command history will be removed. Workspace files are not affected.',
+        buttons: [{ label: 'Close session', value: 'close' }, { label: 'Cancel', value: null, primary: true }],
+      });
+      if (!r || r.value !== 'close') return;
+    }
+    try { await api('/api/terminal/close', { method: 'POST', body: { id: st.id } }); }
+    catch (e) { toast(`close session failed: ${e.message}`, { err: true }); return; }
+    await win.close();
+  });
+  chipsEl.appendChild(closeBtn);
 
   // ---- mobile shortcut row ----
   keysEl.replaceChildren();

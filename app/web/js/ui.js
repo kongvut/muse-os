@@ -18,7 +18,9 @@ export function toast(msg, { err = false, timeout = 3600, action = null } = {}) 
   setTimeout(() => el.remove(), timeout);
 }
 
+let menuEsc = null;
 export function closeMenu() {
+  if (menuEsc) { document.removeEventListener('keydown', menuEsc); menuEsc = null; }
   const layer = document.getElementById('menu-layer');
   if (!layer) return;
   layer.classList.add('hidden');
@@ -26,6 +28,7 @@ export function closeMenu() {
 }
 
 export function openMenu(items, x, y) {
+  closeMenu();
   const layer = document.getElementById('menu-layer');
   layer.replaceChildren();
   const menu = document.createElement('div');
@@ -50,9 +53,8 @@ export function openMenu(items, x, y) {
   menu.style.top = `${Math.max(4, Math.min(y, vh - r.height - 6))}px`;
   layer.classList.remove('hidden');
   layer.onclick = (e) => { if (e.target === layer) closeMenu(); };
-  document.addEventListener('keydown', function esc(ev) {
-    if (ev.key === 'Escape') { closeMenu(); document.removeEventListener('keydown', esc); }
-  });
+  menuEsc = (ev) => { if (ev.key === 'Escape') closeMenu(); };
+  document.addEventListener('keydown', menuEsc);
   return menu;
 }
 

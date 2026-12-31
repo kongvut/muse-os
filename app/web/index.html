@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>Muse OS</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -16,7 +17,7 @@
       <p class="lock-sub">หน้านี้เป็นของเจ้าของเครื่องเท่านั้น</p>
       <form id="lock-form" autocomplete="off">
         <label class="sr-only" for="lock-pass">owner passphrase</label>
-        <input id="lock-pass" class="input lock-input" type="password" name="passphrase" placeholder="owner passphrase" required>
+        <input id="lock-pass" class="input lock-input" type="password" name="passphrase" autocomplete="current-password" placeholder="owner passphrase" required>
         <button class="btn btn-accent lock-btn" type="submit">ปลดล็อก</button>
       </form>
       <p id="lock-error" class="lock-error" role="alert"></p>
@@ -34,7 +35,7 @@
         <span id="ss-date" class="ss-date"></span>
       </div>
       <div class="ss-meters">
-        <span class="ss-meter" title="area ที่ใช้ของ workspace"><span class="ss-mlab" id="ss-storage">—</span><span class="ss-mbar" aria-hidden="true"><span class="ss-mfill" id="ss-storage-fill"></span></span></span>
+        <span class="ss-meter" title="พื้นที่ที่ใช้ของ workspace"><span class="ss-mlab" id="ss-storage">—</span><span class="ss-mbar" aria-hidden="true"><span class="ss-mfill" id="ss-storage-fill"></span></span></span>
         <span class="ss-meter" title="CPU"><span class="ss-mlab" id="ss-cpu">—</span><span class="ss-mbar" aria-hidden="true"><span class="ss-mfill" id="ss-cpu-fill"></span></span></span>
         <span class="ss-meter" title="RAM"><span class="ss-mlab" id="ss-mem">—</span><span class="ss-mbar" aria-hidden="true"><span class="ss-mfill" id="ss-mem-fill"></span></span></span>
         <span class="ss-chip hidden" id="ss-trash" role="button" tabindex="0" title="Trash">Trash</span>
@@ -42,6 +43,7 @@
       <div class="ss-quick">
         <button class="btn btn-ghost btn-icon ss-qbtn" id="ss-open-files" aria-label="เปิดไฟล์" title="Files"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></button>
         <button class="btn btn-ghost btn-icon ss-qbtn" id="ss-open-system" aria-label="เปิด System" title="System"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/></svg></button>
+        <button class="btn btn-ghost btn-icon ss-qbtn" id="ss-lock" aria-label="ล็อกหน้าจอ" title="ล็อกหน้าจอ"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
       </div>
     </div>
 

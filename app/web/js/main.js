@@ -6,6 +6,7 @@ import { openSettingsWindow } from './settings.js';
 import { openTerminalWindow } from './terminal.js';
 import { openEditorWindow } from './editor.js';
 import { openSystemWindow } from './system.js';
+import { openPreviewWindow } from './preview.js';
 import { appArt } from './icons.js';
 import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
 
@@ -13,13 +14,14 @@ const $ = (s) => document.querySelector(s);
 
 let ctx = null;
 let shellReady = false;
+let clockTimer = null; let statusTimer = null; let loggingOut = false;
 
 // App registry: id, name, icon, singleton, default/minimum sizes, file types it opens.
 export const APPS = [
   { id: 'files', name: 'ไฟล์', icon: 'files', singleton: false, width: 860, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['folder'], open: () => openFilesWindow('v:/') },
   { id: 'terminal', name: 'เทอร์มินัล', icon: 'terminal', singleton: false, width: 720, height: 420, minWidth: 300, minHeight: 200, opensFileTypes: [], open: () => openTerminalWindow() },
   { id: 'editor', name: 'เอดิเตอร์', icon: 'editor', singleton: true, width: 880, height: 580, minWidth: 320, minHeight: 240, opensFileTypes: ['text', 'code'], open: () => openEditorWindow() },
-  { id: 'preview', name: 'ดูตัวอย่าง', icon: 'preview', singleton: false, width: 720, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['image', 'pdf'], open: () => toast('เปิดดูตัวอย่าง: เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก)') },
+  { id: 'preview', name: 'ดูตัวอย่าง', icon: 'preview', singleton: false, width: 720, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['image', 'pdf'], open: () => openPreviewWindow() },
   { id: 'system', name: 'ระบบ', icon: 'system', singleton: true, width: 860, height: 620, minWidth: 320, minHeight: 260, opensFileTypes: [], open: () => openSystemWindow() },
   { id: 'settings', name: 'ตั้งค่า', icon: 'settings', singleton: true, width: 640, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: [], open: () => openSettingsWindow(ctx) },
 ];
@@ -51,7 +53,10 @@ function showLock() {
         $('#lock').classList.add('hidden');
         await initShell();
       } catch (e) {
-        errEl.textContent = e.message === 'wrong passphrase' ? 'passphrase ไม่ถูกต้อง' : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
+        errEl.textContent = e.message === 'wrong passphrase' ? 'passphrase ไม่ถูกต้อง'
+          : e.status === 429 ? 'พยายามหลายครั้งเกินไป — รอสักครู่แล้วลองใหม่'
+          : e.status === 0 ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'
+          : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
       }
     });
   }
@@ -294,12 +299,12 @@ function setFill(id, pct) {
 }
 
 async function pollStatus() {
-  if (!ctx) return;
+  if (!ctx || loggingOut) return;
   try {
     const s = await api('/api/status');
     const st = s.storage;
     const pct = st.quotaBytes ? (st.usedBytes / st.quotaBytes) * 100 : 0;
-    const elStore = $('#ss-storage'); if (elStore) elStore.textContent = `area ${pct.toFixed(1)}%`;
+    const elStore = $('#ss-storage'); if (elStore) elStore.textContent = `พื้นที่ ${pct.toFixed(1)}%`;
     setFill('ss-storage-fill', pct);
     const elCpu = $('#ss-cpu');
     if (elCpu) {
@@ -339,9 +344,19 @@ function initChrome() {
     trChip.addEventListener('click', openTrash);
     trChip.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openTrash(); } });
   }
-  setInterval(tickClock, 1000);
+  const lockBtn = $('#ss-lock');
+  if (lockBtn) {
+    lockBtn.addEventListener('click', async () => {
+      loggingOut = true;
+      clearInterval(clockTimer); clearInterval(statusTimer);
+      try { await api('/api/logout', { method: 'POST' }); } catch { /* fall through to the lock screen */ }
+      location.reload();
+    });
+  }
+  clearInterval(clockTimer); clearInterval(statusTimer);
+  clockTimer = setInterval(tickClock, 1000);
   tickClock();
-  setInterval(pollStatus, 30000);
+  statusTimer = setInterval(pollStatus, 30000);
   pollStatus();
 }
 
@@ -359,6 +374,8 @@ function scheduleLayoutSave() {
 
 async function saveWindowStates() {
   if (!ctx) return;
+  // Phones open every app full-screen; saving those sheets would overwrite the desktop layout.
+  if (window.matchMedia('(max-width: 719px)').matches) return;
   try {
     const windowsState = [];
     for (const w of allWindows()) {
