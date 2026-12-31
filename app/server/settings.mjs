@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, getConfig } from './config.mjs';
 import { HttpError } from './util.mjs';
+import { customExistsSync } from './wallpapers.mjs';
 
 export const WALLPAPERS = ['cream', 'dusk', 'forest', 'sunrise', 'mono'];
 export const THEMES = ['light', 'dark', 'auto'];
@@ -34,6 +35,7 @@ export async function loadSettings() {
   try {
     const raw = JSON.parse(await fs.readFile(SETTINGS_PATH, 'utf8'));
     cached = { ...defaultSettings(), ...raw };
+    if (typeof cached.wallpaper === 'string' && cached.wallpaper.startsWith('custom:') && !customExistsSync(cached.wallpaper.slice(7))) cached.wallpaper = 'cream';
   } catch {
     cached = defaultSettings();
   }
@@ -61,8 +63,11 @@ export function validatePatch(patch, current) {
     next.accentColor = patch.accentColor.toUpperCase();
   }
   if ('wallpaper' in patch) {
-    if (!WALLPAPERS.includes(patch.wallpaper)) throw new HttpError(400, `wallpaper must be one of: ${WALLPAPERS.join(', ')}`);
-    next.wallpaper = patch.wallpaper;
+    const w = patch.wallpaper;
+    const isPreset = WALLPAPERS.includes(w);
+    const isCustom = typeof w === 'string' && w.startsWith('custom:') && customExistsSync(w.slice(7));
+    if (!isPreset && !isCustom) throw new HttpError(400, `wallpaper must be one of: ${WALLPAPERS.join(', ')} or an uploaded custom wallpaper (custom:<id>)`);
+    next.wallpaper = w;
   }
   if ('fontSizeScale' in patch) {
     const v = Number(patch.fontSizeScale);

@@ -1,6 +1,7 @@
 // Settings app (appearance subset persisted server-side) + About.
 import { openWindow } from './wm.js';
-import { toast } from './ui.js';
+import { fmtBytes, toast } from './ui.js';
+import { api, enc } from './api.js';
 
 const THEMES = [['light', 'สว่าง'], ['dark', 'มืด'], ['auto', 'อัตโนมัติ']];
 const DOCK_POS = [['bottom', 'ล่าง'], ['top', 'บน']];
@@ -74,7 +75,54 @@ function render(root, ctx) {
     b.addEventListener('click', () => ctx.updateSettings({ wallpaper: wp }));
     wpWrap.appendChild(b);
   }
-  root.appendChild(row('วอลเปเปอร์', 'bundled presets (svg)', wpWrap));
+  const wpUrl = (w) => (typeof w === 'string' && w.startsWith('custom:')) ? `/api/wallpaper/file/${enc(w.slice(7))}` : `/assets/wallpapers/${w}.svg`;
+  for (const cw of (ctx.customWallpapers || [])) {
+    const wrap = document.createElement('span');
+    wrap.className = 'wp-custom';
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'wallpaper-thumb';
+    b.style.backgroundImage = `url(${wpUrl(`custom:${cw.id}`)})`;
+    b.setAttribute('aria-label', `วอลเปเปอร์อัปโหลด ${cw.id}`);
+    b.setAttribute('aria-pressed', String(s.wallpaper === `custom:${cw.id}`));
+    b.addEventListener('click', () => ctx.updateSettings({ wallpaper: `custom:${cw.id}` }));
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'wp-del'; del.textContent = '×';
+    del.setAttribute('aria-label', `ลบวอลเปเปอร์ ${cw.id}`);
+    del.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      try {
+        const res = await api(`/api/wallpaper/${cw.id}`, { method: 'DELETE' });
+        if (res.wallpaper !== s.wallpaper) await ctx.updateSettings({ wallpaper: res.wallpaper });
+        else ctx.updateSettings({});
+        ctx.customWallpapers = (ctx.customWallpapers || []).filter((x) => x.id !== cw.id);
+        toast('ลบวอลเปเปอร์แล้ว');
+        if (window.__refreshSettings) window.__refreshSettings();
+      } catch (e2) { toast(`ลบไม่สำเร็จ: ${e2.message}`, { err: true }); }
+    });
+    wrap.append(b, del);
+    wpWrap.appendChild(wrap);
+  }
+  const upBtn = document.createElement('button');
+  upBtn.type = 'button'; upBtn.className = 'wallpaper-upload'; upBtn.textContent = '+ อัปโหลด';
+  upBtn.title = 'อัปโหลดรูป PNG/JPEG/WebP/GIF (ไม่เกิน 8 MiB) เป็นวอลเปเปอร์';
+  const upInput = document.createElement('input');
+  upInput.type = 'file'; upInput.accept = 'image/png,image/jpeg,image/webp,image/gif'; upInput.hidden = true;
+  upBtn.addEventListener('click', () => upInput.click());
+  upInput.addEventListener('change', async () => {
+    const f = upInput.files && upInput.files[0];
+    upInput.value = '';
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) { toast('รูปใหญ่เกิน 8 MiB', { err: true }); return; }
+    try {
+      const buf = await f.arrayBuffer();
+      const res = await api('/api/wallpaper', { method: 'POST', raw: buf, headers: { 'Content-Type': f.type || 'application/octet-stream' } });
+      ctx.customWallpapers = [...(ctx.customWallpapers || []), { id: res.id, size: res.size }];
+      await ctx.updateSettings({ wallpaper: res.wallpaper });
+      toast('อัปโหลดวอลเปเปอร์แล้ว');
+    } catch (e3) { toast(`อัปโหลดไม่สำเร็จ: ${e3.message}`, { err: true }); }
+  });
+  wpWrap.append(upBtn, upInput);
+  root.appendChild(row('วอลเปเปอร์', 'bundled presets (svg) + รูปที่อัปโหลดเอง (≤ 8 MiB)', wpWrap));
 
   // font size
   const fsWrap = document.createElement('div'); fsWrap.style.cssText = 'display:flex;align-items:center;gap:8px;';
@@ -121,6 +169,19 @@ function render(root, ctx) {
   root.appendChild(row('ขนาดตัวอักษร', '10–24 px (เทอร์มินัลเป็นภาษาอังกฤษเสมอ ไม่เปลี่ยนตามภาษา UI)', tWrap));
   root.appendChild(switchRow('แถบคำสั่งลัด', 'quick-command chips', 'terminalChips'));
 
+  // ---- Storage (synced with the System app: same /api/storage numbers) ----
+  const hSt = document.createElement('h3'); hSt.textContent = 'พื้นที่เก็บข้อมูล';
+  root.appendChild(hSt);
+  const stBox = document.createElement('div'); stBox.className = 'set-storage'; stBox.textContent = 'กำลังโหลด…';
+  root.appendChild(stBox);
+  fillStorage(stBox, ctx);
+
+  const hAud = document.createElement('h3'); hAud.textContent = 'Audit log';
+  root.appendChild(hAud);
+  const audBox = document.createElement('div'); audBox.className = 'set-audit';
+  root.appendChild(audBox);
+  fillAudit(audBox);
+
   // About
   const h2 = document.createElement('h3'); h2.textContent = 'เกี่ยวกับ';
   root.appendChild(h2);
@@ -135,8 +196,88 @@ function render(root, ctx) {
     'host read-only: ไม่มี — runtime นี้ไม่เปิดเผย host directory (host:/ รายงานว่า Not available)',
     'editor: Monaco 0.58 + monaco-vim bundle local (/vendor/editor/) — workers จริง (editor, ts, json, css, html) ไม่มี CDN และไม่มี importScripts bootstrap',
     'terminal: allowlist ภาษาอังกฤษล้วน ไม่มี shell · rm/rmdir ย้ายเข้า Trash (ยังไม่มี UI Trash — Phase 4)',
-    'Phase 2: เพิ่ม Terminal + Editor — ยังไม่มี Trash/Download/ZIP/Markdown preview/registry UI (Phase 4) · System charts (Phase 3)',
+    'Phase 3: เพิ่ม System (charts/meters/breakdown), Settings เต็ม (Storage · audit viewer · custom wallpaper), Recent, layout restore, a11y pass',
+    'platform limits: host:/ ไม่มี · 1 path = 1 tab ใน Editor · Trash UI/Download/ZIP/Markdown preview = Phase 4',
+    'layout restore: เปิด (Files/Terminal/Editor — คืนเฉพาะข้อมูลที่บันทึกแล้ว ไม่คืนฉบับร่างเป็นไฟล์บันทึก)',
   ];
   for (const ln of lines) { const p = document.createElement('p'); p.style.margin = '0 0 4px'; p.textContent = ln; about.appendChild(p); }
   root.appendChild(about);
+}
+
+// ---------- Storage panel (numbers come from /api/storage — same source as System) ----------
+const BK_LABELS = { images: 'รูปภาพ', video: 'วิดีโอ', audio: 'เสียง', documents: 'เอกสาร', text: 'ข้อความ/โค้ด', archives: 'ไฟล์บีบอัด', other: 'อื่น ๆ', trash: 'Trash' };
+const BK_ORDER = ['images', 'video', 'audio', 'documents', 'text', 'archives', 'other', 'trash'];
+const BK_COLORS = { images: '#006BFF', video: '#8E5BD9', audio: '#2FA36B', documents: '#E06D2A', text: '#FF9F5A', archives: '#D64545', other: '#7C705F', trash: '#B7A78F' };
+
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function ftime(iso) {
+  try { return new Date(iso).toLocaleString('th-TH', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return iso; }
+}
+
+async function fillStorage(box, ctx) {
+  try {
+    const bd = await api('/api/storage');
+    const cats = new Map((bd.categories || []).map((c) => [c.key, c]));
+    const total = bd.usedBytes + ((cats.get('trash') || {}).bytes || 0);
+    const pct = bd.quotaBytes ? (bd.usedBytes / bd.quotaBytes) * 100 : 0;
+    const cls = pct >= 90 ? 'crit' : pct >= 70 ? 'warn' : 'ok';
+    const segs = BK_ORDER.map((k) => ({ key: k, ...(cats.get(k) || { bytes: 0, files: 0 }) })).filter((c) => c.bytes > 0);
+    const bar = segs.map((c) => `<span class="bk-seg" style="width:${total ? (c.bytes / total) * 100 : 0}%;background:${BK_COLORS[c.key]}" title="${BK_LABELS[c.key]}"></span>`).join('');
+    const legend = BK_ORDER.map((k) => {
+      const c = cats.get(k) || { bytes: 0, files: 0 };
+      const p = total ? (c.bytes / total) * 100 : 0;
+      return `<div class="bk-item"><span class="bk-dot" style="background:${BK_COLORS[k]}"></span><span class="bk-name">${BK_LABELS[k]}</span><span class="bk-val">${fmtBytes(c.bytes)} · ${c.files} ไฟล์ · ${c.bytes > 0 && p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`}</span></div>`;
+    }).join('');
+    const largest = (bd.largest || []).map((f) => `<div class="bk-file"><span class="bk-fname">${esc(f.name)}</span><span class="muted">${esc(f.path)}</span><span class="bk-fsize">${fmtBytes(f.size)}</span></div>`).join('');
+    box.innerHTML = `
+      <div class="set-line"><span>quota</span><strong>${fmtBytes(bd.usedBytes)} / ${fmtBytes(bd.quotaBytes)} (${pct.toFixed(2)}%)</strong></div>
+      <div class="mtr" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-label="Workspace quota used"><span class="mtr-fill ${cls}" style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>
+      <div class="muted set-note">basis: ${esc(bd.quotaBasis)} · ${bd.runtimeFs ? `runtime fs ${esc(bd.runtimeFs.path)} ${fmtBytes(bd.runtimeFs.totalBytes)} total / ${fmtBytes(bd.runtimeFs.availableBytes)} available` : 'runtime filesystem not measured'} · captured ${esc(ftime(bd.capturedAt))}</div>
+      <div class="bk-bar" role="img" aria-label="Storage breakdown by type">${bar || '<span class="bk-empty">workspace ว่าง</span>'}</div>
+      <div class="bk-legend">${legend}</div>
+      ${largest ? `<h5>ไฟล์ใหญ่สุด</h5><div class="bk-files">${largest}</div>` : ''}
+      <div class="muted set-note">ตัวเลขชุดเดียวกับแอป System (/api/storage) — quota, runtime disk และ host disk คนละตัวเลข</div>`;
+  } catch (e) {
+    box.textContent = `โหลด Storage ไม่สำเร็จ: ${e.message}`;
+  }
+}
+
+// ---------- Audit log viewer ----------
+let auditLimit = 50;
+async function fillAudit(box) {
+  box.replaceChildren();
+  const bar = document.createElement('div');
+  bar.className = 'set-audit-bar';
+  const sel = document.createElement('select');
+  sel.className = 'input'; sel.setAttribute('aria-label', 'จำนวน audit entries');
+  for (const n of [50, 200, 500]) {
+    const o = document.createElement('option'); o.value = String(n); o.textContent = `ล่าสุด ${n}`; if (n === auditLimit) o.selected = true; sel.appendChild(o);
+  }
+  sel.addEventListener('change', () => { auditLimit = Number(sel.value); fillAudit(box); });
+  const ref = document.createElement('button');
+  ref.type = 'button'; ref.className = 'btn'; ref.textContent = 'รีเฟรช';
+  ref.addEventListener('click', () => fillAudit(box));
+  bar.append(sel, ref);
+  box.appendChild(bar);
+  const list = document.createElement('div');
+  list.className = 'set-audit-list';
+  list.textContent = 'กำลังโหลด…';
+  box.appendChild(list);
+  try {
+    const data = await api(`/api/audit?limit=${auditLimit}`);
+    list.replaceChildren();
+    const entries = data.entries || [];
+    if (!entries.length) { list.textContent = 'ยังไม่มีรายการ'; return; }
+    for (const e of entries.slice().reverse()) {
+      const r = document.createElement('div');
+      r.className = 'aud-row' + (e.result === 'ok' ? '' : ' rej');
+      const t = document.createElement('span'); t.className = 'aud-time'; t.textContent = ftime(e.ts);
+      const a = document.createElement('span'); a.className = 'aud-act'; a.textContent = e.action;
+      const tg = document.createElement('span'); tg.className = 'aud-target'; tg.textContent = e.target || '';
+      const rs = document.createElement('span'); rs.className = 'aud-res'; rs.textContent = e.result + (e.note ? ` · ${e.note}` : '');
+      r.append(t, a, tg, rs);
+      list.appendChild(r);
+    }
+  } catch (e) { list.textContent = `โหลด audit ไม่สำเร็จ: ${e.message}`; }
 }

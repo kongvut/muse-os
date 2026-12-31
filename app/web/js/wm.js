@@ -21,7 +21,7 @@ function focusedWin() { return wins.find((w) => w.el.classList.contains('focused
 
 export function findWindow(appId) { return wins.find((w) => w.appId === appId) || null; }
 
-export function openWindow({ appId, title, width = 760, height = 500, minWidth = 300, minHeight = 220, singleton = true, content }) {
+export function openWindow({ appId, title, width = 760, height = 500, minWidth = 300, minHeight = 220, singleton = true, content, x: optX, y: optY }) {
   if (singleton) {
     const ex = findWindow(appId);
     if (ex) { ex.restore(); ex.focus(); return ex; }
@@ -41,8 +41,10 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
   const h = mobile ? vh : Math.min(height, vh - 24);
   const off = (cascade % 8) * 26;
   cascade += 1;
-  const x = mobile ? 0 : Math.min(24 + off, Math.max(0, vw - w));
-  const y = mobile ? 0 : Math.min(24 + off, Math.max(0, vh - h - 60));
+  const wantX = Number.isFinite(optX) ? optX : 24 + off;
+  const wantY = Number.isFinite(optY) ? optY : 24 + off;
+  const x = mobile ? 0 : Math.min(Math.max(0, wantX), Math.max(0, vw - w));
+  const y = mobile ? 0 : Math.min(Math.max(0, wantY), Math.max(0, vh - h - 60));
   el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
 
   el.innerHTML = `
@@ -102,6 +104,7 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
       if (win.prevRect) Object.assign(el.style, win.prevRect);
       win.maximized = false;
     }
+    emit();
   };
   win.close = async () => {
     if (win._closing) return;
@@ -122,6 +125,7 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
     if (win.onClose) { try { win.onClose(); } catch { /* ignore */ } }
   };
   win.setTitle = (t) => { win.title = t; win.titleEl.textContent = t; el.setAttribute('aria-label', t); emit(); };
+  win.getRect = () => ({ x: Math.round(parseFloat(el.style.left) || 0), y: Math.round(parseFloat(el.style.top) || 0), w: Math.round(parseFloat(el.style.width) || el.offsetWidth || w), h: Math.round(parseFloat(el.style.height) || el.offsetHeight || h) });
   win.setContent = (node) => { win.bodyEl.replaceChildren(node); };
 
   btnMin.addEventListener('click', (e) => { e.stopPropagation(); win.minimize(); });
@@ -143,7 +147,7 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
       const ny = Math.min(Math.max(0, baseT + ev.clientY - startY), Math.max(0, vh2 - 40));
       el.style.left = `${nx}px`; el.style.top = `${ny}px`;
     };
-    const onUp = () => { bar.removeEventListener('pointermove', onMove); bar.removeEventListener('pointerup', onUp); };
+    const onUp = () => { bar.removeEventListener('pointermove', onMove); bar.removeEventListener('pointerup', onUp); emit(); };
     bar.addEventListener('pointermove', onMove);
     bar.addEventListener('pointerup', onUp);
   });
@@ -177,7 +181,7 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
         el.style.left = `${left}px`; el.style.top = `${top}px`;
         el.style.width = `${w2}px`; el.style.height = `${h2}px`;
       };
-      const onUp = () => { rh.removeEventListener('pointermove', onMove); rh.removeEventListener('pointerup', onUp); };
+      const onUp = () => { rh.removeEventListener('pointermove', onMove); rh.removeEventListener('pointerup', onUp); emit(); };
       rh.addEventListener('pointermove', onMove);
       rh.addEventListener('pointerup', onUp);
     });

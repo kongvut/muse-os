@@ -1,15 +1,17 @@
-// Workspace-independent desktop layout state (icon positions, pinned dock apps).
+// Workspace-independent desktop layout state (icon positions, pinned dock apps, window restore).
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './config.mjs';
 import { HttpError } from './util.mjs';
 
 const LAYOUT_PATH = path.join(DATA_DIR, 'layout.json');
-const KNOWN_APPS = ['files', 'settings', 'preview'];
+const KNOWN_APPS = ['files', 'settings', 'preview', 'terminal', 'editor', 'system'];
+const RESTORABLE = ['files', 'terminal', 'editor'];
+const MAX_WINDOWS = 16;
 
 let cached = null;
 
-function defaults() { return { iconPositions: {}, pinnedApps: ['files', 'settings'] }; }
+function defaults() { return { iconPositions: {}, pinnedApps: ['files', 'settings'], windows: [] }; }
 
 export async function loadLayout() {
   try {
@@ -18,6 +20,7 @@ export async function loadLayout() {
   } catch {
     cached = defaults();
   }
+  if (!Array.isArray(cached.windows)) cached.windows = [];
   return cached;
 }
 
@@ -26,9 +29,31 @@ export function currentLayout() {
   return cached;
 }
 
+function num(v) { return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : undefined; }
+
+function cleanWindowState(appId, state) {
+  if (state === undefined) return {};
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) throw new HttpError(400, 'window state must be an object');
+  const out = {};
+  if (appId === 'files') {
+    if (typeof state.path === 'string' && state.path.startsWith('v:/') && state.path.length <= 512) out.path = state.path;
+    if (state.view === 'grid' || state.view === 'list') out.view = state.view;
+    if (['name', 'size', 'type', 'modified'].includes(state.sort)) out.sort = state.sort;
+    if (state.order === 'asc' || state.order === 'desc') out.order = state.order;
+  } else if (appId === 'terminal') {
+    if (typeof state.sessionId === 'string' && /^[a-z0-9]{1,12}$/.test(state.sessionId)) out.sessionId = state.sessionId;
+  } else if (appId === 'editor') {
+    if (Array.isArray(state.tabs)) {
+      out.tabs = state.tabs.filter((p) => typeof p === 'string' && p.startsWith('v:/') && p.length <= 512).slice(0, MAX_WINDOWS);
+    }
+    if (typeof state.active === 'string' && state.active.startsWith('v:/')) out.active = state.active;
+  }
+  return out;
+}
+
 export function validateLayoutPatch(patch, current) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new HttpError(400, 'layout patch must be an object');
-  const next = { ...current, iconPositions: { ...current.iconPositions }, pinnedApps: [...current.pinnedApps] };
+  const next = { ...current, iconPositions: { ...current.iconPositions }, pinnedApps: [...current.pinnedApps], windows: [...(current.windows || [])] };
   if ('iconPositions' in patch) {
     if (typeof patch.iconPositions !== 'object' || patch.iconPositions === null || Array.isArray(patch.iconPositions)) {
       throw new HttpError(400, 'iconPositions must be an object');
@@ -51,6 +76,19 @@ export function validateLayoutPatch(patch, current) {
       seen.add(id); out.push(id);
     }
     next.pinnedApps = out;
+  }
+  if ('windows' in patch) {
+    if (!Array.isArray(patch.windows)) throw new HttpError(400, 'windows must be an array');
+    if (patch.windows.length > MAX_WINDOWS) throw new HttpError(400, `too many windows (max ${MAX_WINDOWS})`);
+    const out = [];
+    for (const w of patch.windows) {
+      if (typeof w !== 'object' || w === null) throw new HttpError(400, 'window entry must be an object');
+      if (!RESTORABLE.includes(w.appId)) throw new HttpError(400, `app is not restorable: ${w.appId}`);
+      const entry = { appId: w.appId, state: cleanWindowState(w.appId, w.state) };
+      for (const k of ['x', 'y', 'w', 'h']) { const n = num(w[k]); if (n !== undefined) entry[k] = n; }
+      out.push(entry);
+    }
+    next.windows = out;
   }
   return next;
 }

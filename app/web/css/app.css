@@ -349,3 +349,96 @@ html.no-anim * { transition: none !important; animation: none !important; }
   .ed-status { font-size: .68rem; }
   .ed-info { display: none; }
 }
+
+
+/* ======================= Phase 3: status summary meters + quick actions ======================= */
+.ss-meter { display: inline-flex; align-items: center; gap: 5px; font-size: .7rem; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ss-mbar { display: inline-block; width: 42px; height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.ss-mfill { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 3px; transition: width .4s ease; }
+.ss-mfill.warn { background: #E08A2A; }
+.ss-mfill.crit { background: #D64545; }
+.ss-quick { display: flex; gap: 2px; }
+.ss-qbtn { width: 28px; height: 28px; }
+#ss-trash { cursor: pointer; }
+#ss-trash:hover { background: var(--surface-3); color: var(--text); }
+
+/* ======================= System app ======================= */
+.sys { display: flex; flex-direction: column; gap: 10px; height: 100%; overflow: auto; padding: 12px; }
+.sys-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sys-src { color: var(--muted); font-size: .74rem; }
+.sys-head-actions { display: flex; align-items: center; gap: 8px; }
+.sys-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sys-card { border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface-2); padding: 10px 12px; min-width: 0; }
+.sys-card-wide { grid-column: 1 / -1; }
+.sys-card h4 { margin: 0 0 6px; font-size: .8rem; color: var(--muted); font-weight: 600; }
+.sys-big { font-size: 1.05rem; font-weight: 700; margin-bottom: 6px; font-variant-numeric: tabular-nums; word-break: break-word; }
+.sys-sub { font-size: .72rem; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.spark { width: 100%; height: 34px; color: var(--accent); display: block; margin: 6px 0 2px; }
+.spark polyline { stroke-linejoin: round; stroke-linecap: round; }
+.sys-cores { display: flex; align-items: flex-end; gap: 4px; height: 26px; margin-top: 6px; }
+.core { flex: 1; height: 100%; background: var(--surface-3); border-radius: 3px; display: flex; align-items: flex-end; overflow: hidden; }
+.core-fill { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; }
+.core-fill.warn { background: #E08A2A; }
+.core-fill.crit { background: #D64545; }
+.mtr { height: 8px; border-radius: 5px; background: var(--surface-3); overflow: hidden; margin: 4px 0 2px; }
+.mtr-fill { display: block; height: 100%; border-radius: 5px; background: var(--accent); transition: width .35s ease; }
+.mtr-fill.ok { background: var(--accent); }
+.mtr-fill.warn { background: #E08A2A; }
+.mtr-fill.crit { background: #D64545; }
+.st-row { margin-bottom: 8px; }
+.st-lab { font-size: .8rem; }
+.st-val { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.st-captured { font-size: .7rem; margin-top: 4px; }
+.sys-breakdown h4 { margin: 0 0 8px; font-size: .86rem; }
+.sys-breakdown h4 .muted { font-weight: 400; font-size: .72rem; }
+.sys-breakdown h5 { margin: 10px 0 4px; font-size: .78rem; color: var(--muted); }
+.bk-bar { display: flex; height: 14px; border-radius: 7px; background: var(--surface-3); overflow: hidden; }
+.bk-seg { display: block; height: 100%; min-width: 1px; }
+.bk-empty { font-size: .74rem; color: var(--muted); padding: 0 8px; line-height: 14px; }
+.bk-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; margin-top: 8px; }
+.bk-item { display: flex; align-items: center; gap: 6px; font-size: .74rem; min-width: 0; }
+.bk-dot { width: 9px; height: 9px; border-radius: 3px; flex: 0 0 auto; }
+.bk-name { flex: 0 0 auto; }
+.bk-val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bk-files { display: flex; flex-direction: column; gap: 3px; }
+.bk-file { display: flex; gap: 8px; font-size: .74rem; align-items: baseline; }
+.bk-fname { font-weight: 600; flex: 0 0 auto; }
+.bk-file .muted { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-fsize { flex: 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 719px) {
+  .sys-grid { grid-template-columns: 1fr 1fr; }
+  .sys-card-wide { grid-column: 1 / -1; }
+  .sys { padding: 8px; }
+}
+
+/* ======================= Settings: storage, audit, custom wallpaper ======================= */
+.set-storage { border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface-2); padding: 10px 12px; font-size: .8rem; }
+.set-line { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.set-note { font-size: .7rem; margin-top: 4px; line-height: 1.45; }
+.set-audit-bar { display: flex; gap: 8px; margin-bottom: 6px; }
+.set-audit-bar .input { width: auto; }
+.set-audit-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-panel); padding: 6px 8px; background: var(--surface-2); font-size: .7rem; font-family: "Geist Mono", ui-monospace, monospace; }
+.aud-row { display: grid; grid-template-columns: 96px 90px 1fr; gap: 4px 8px; align-items: baseline; }
+.aud-row .aud-res { grid-column: 1 / -1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aud-row.rej .aud-act { color: #D64545; }
+.aud-time { color: var(--muted); }
+.aud-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-custom { position: relative; display: inline-block; }
+.wp-del { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: .8rem; line-height: 1; cursor: pointer; }
+.wp-del:hover { background: #D64545; color: #fff; }
+.wallpaper-upload { width: 72px; height: 46px; border-radius: 9px; border: 1px dashed var(--border); background: transparent; color: var(--muted); font-size: .7rem; cursor: pointer; }
+.wallpaper-upload:hover { border-color: var(--accent); color: var(--text); }
+
+/* ======================= Mobile: dialogs become bottom sheets ======================= */
+@media (max-width: 719px) {
+  .dialog-backdrop { align-items: end; place-items: end stretch; padding: 0; }
+  .dialog { width: 100%; max-width: 100%; border-radius: 16px 16px 0 0; margin: 0; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .dialog-actions { flex-wrap: wrap; }
+  .dialog-actions .btn { flex: 1 1 auto; }
+}
+
+/* mobile: keep the status summary inside the viewport (wrap instead of overflowing) */
+@media (max-width: 719px) {
+  .status-summary { max-width: calc(100vw - 20px); flex-wrap: wrap; row-gap: 4px; column-gap: 8px; justify-content: flex-end; }
+  .ss-meters { flex-wrap: wrap; row-gap: 3px; }
+}

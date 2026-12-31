@@ -444,3 +444,74 @@ export async function listTrash() {
   }
   return out;
 }
+
+// ---- Phase 3: storage breakdown, largest files, recent files ----
+const CATEGORY = (() => {
+  const map = new Map();
+  const add = (cat, exts) => exts.forEach((e) => map.set(e, cat));
+  add('images', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico', 'heic', 'heif']);
+  add('video', ['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', 'mpeg', 'mpg', 'ogv']);
+  add('audio', ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus', 'wma', 'aiff']);
+  add('documents', ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'epub', 'pages', 'numbers']);
+  add('text', ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'html', 'htm', 'xml', 'css', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'h', 'cpp', 'hpp', 'sql', 'sh', 'bash', 'zsh', 'svg', 'env', 'gitignore', 'editorconfig', 'lock']);
+  add('archives', ['zip', 'tar', 'gz', 'tgz', 'bz2', 'xz', '7z', 'rar', 'zst']);
+  return map;
+})();
+
+export function categoryOf(name) {
+  const lower = String(name).toLowerCase();
+  const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : '';
+  return CATEGORY.get(ext) || 'other';
+}
+
+export async function storageBreakdown() {
+  const cats = { images: { bytes: 0, files: 0 }, video: { bytes: 0, files: 0 }, audio: { bytes: 0, files: 0 }, documents: { bytes: 0, files: 0 }, text: { bytes: 0, files: 0 }, archives: { bytes: 0, files: 0 }, other: { bytes: 0, files: 0 }, trash: { bytes: 0, files: 0 } };
+  const largest = [];
+  let used = 0;
+  async function walk(abs, isTrash) {
+    let names;
+    try { names = await fs.readdir(abs, { withFileTypes: true }); } catch { return; }
+    for (const d of names) {
+      const child = path.join(abs, d.name);
+      const st = await lstatOrNull(child);
+      if (!st || st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
+        if (d.name === '.muse-trash' && !isTrash) { await walk(child, true); continue; }
+        if (isTrash && d.name === 'meta.json') continue;
+        await walk(child, isTrash);
+        continue;
+      }
+      if (!st.isFile()) continue;
+      if (isTrash) { cats.trash.bytes += st.size; cats.trash.files += 1; continue; }
+      used += st.size;
+      const cat = categoryOf(d.name);
+      cats[cat].bytes += st.size; cats[cat].files += 1;
+      largest.push({ name: d.name, path: vpathOf(path.relative(ROOT, abs).split(path.sep).filter(Boolean).concat([d.name])), size: st.size, modified: st.mtime.toISOString() });
+    }
+  }
+  await walk(ROOT, false);
+  largest.sort((a, b) => b.size - a.size);
+  return { usedBytes: used, categories: Object.entries(cats).map(([key, v]) => ({ key, bytes: v.bytes, files: v.files })), largest: largest.slice(0, 10) };
+}
+
+export async function recentFiles(limit = 50) {
+  const out = [];
+  async function walk(abs) {
+    let names;
+    try { names = await fs.readdir(abs, { withFileTypes: true }); } catch { return; }
+    for (const d of names) {
+      if (d.name === '.muse-trash') continue;
+      const child = path.join(abs, d.name);
+      const st = await lstatOrNull(child);
+      if (!st || st.isSymbolicLink()) continue;
+      if (st.isDirectory()) { await walk(child); continue; }
+      if (!st.isFile()) continue;
+      const segs = path.relative(ROOT, child).split(path.sep).filter(Boolean);
+      const vp = vpathOf(segs);
+      out.push({ name: d.name, path: vp, type: 'file', size: st.size, modified: st.mtime.toISOString(), version: getVersion(vp), kind: categoryOf(d.name) });
+    }
+  }
+  await walk(ROOT);
+  out.sort((a, b) => String(b.modified).localeCompare(String(a.modified)));
+  return out.slice(0, Math.max(1, Math.min(200, Number(limit) || 50)));
+}

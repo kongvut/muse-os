@@ -404,6 +404,69 @@ async function main() {
   check('audit records fs.write + terminal writes + terminal rejections', ['fs.write', 'term.mkdir', 'term.rm', 'term.rejected'].every((a) => aud.some((e) => e.action === a)));
   check('audit never logs terminal/file contents', !JSON.stringify(aud).includes('alpha line') && !JSON.stringify(aud).includes('stale writer'));
 
+
+  // ================= Phase 3: storage breakdown, recent, wallpapers, layout windows =================
+  r = await req('GET', '/api/storage');
+  const bd = r.json;
+  check('storage breakdown has categories + largest + capturedAt', r.status === 200 && Array.isArray(bd.categories) && Array.isArray(bd.largest) && !!bd.capturedAt && typeof bd.quotaBytes === 'number');
+  const catKeys = bd.categories.map((c) => c.key).sort().join(',');
+  check('breakdown categories cover the spec set', catKeys === 'archives,audio,documents,images,other,text,trash,video');
+  const catSum = bd.categories.filter((c) => c.key !== 'trash').reduce((a, c) => a + c.bytes, 0);
+  check('breakdown category bytes reconcile with quota usage', catSum === bd.usedBytes, `${catSum} vs ${bd.usedBytes}`);
+  const stt = (await req('GET', '/api/status')).json;
+  check('breakdown usedBytes agrees with /api/status quota usage', bd.usedBytes === stt.storage.usedBytes && bd.quotaBytes === stt.storage.quotaBytes);
+  check('breakdown largest list is sorted desc and excludes trash', bd.largest.every((f, i, a) => i === 0 || a[i - 1].size >= f.size) && bd.largest.every((f) => !f.path.includes('.muse-trash')));
+  check('/api/status carries trash count/bytes', stt.trash && typeof stt.trash.files === 'number' && stt.trash.files >= 1);
+
+  r = await req('GET', '/api/recent?limit=10');
+  check('recent lists files newest first (≤ limit)', r.status === 200 && Array.isArray(r.json.entries) && r.json.entries.length > 0 && r.json.entries.length <= 10 && r.json.entries.every((e) => e.type === 'file'));
+  check('recent sorted by modified desc and excludes trash', r.json.entries.every((e, i, a) => i === 0 || String(a[i - 1].modified) >= String(e.modified)) && r.json.entries.every((e) => !e.path.includes('.muse-trash')));
+  check('recent includes a freshly written file', r.json.entries.some((e) => e.path === 'v:/notes.md'));
+
+  // --- custom wallpaper ---
+  const pngMagic = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+  r = await req('GET', '/api/wallpapers');
+  check('wallpapers list has presets + custom array', r.status === 200 && Array.isArray(r.json.presets) && r.json.presets.includes('cream') && Array.isArray(r.json.custom));
+  r = await req('POST', '/api/wallpaper', { raw: pngMagic, headers: { 'content-type': 'image/png' } });
+  check('wallpaper upload accepts PNG magic → custom:<id>', r.status === 200 && /^custom:[a-z0-9]{6,16}$/.test(r.json.wallpaper || ''));
+  const customId = r.json.id;
+  r = await req('GET', `/api/wallpaper/file/${customId}`);
+  check('custom wallpaper served as image/png with nosniff', r.status === 200 && r.headers.get('content-type') === 'image/png' && r.headers.get('x-content-type-options') === 'nosniff');
+  r = await req('POST', '/api/settings', { body: { wallpaper: `custom:${customId}` } });
+  check('settings accepts an existing custom wallpaper', r.status === 200 && r.json.wallpaper === `custom:${customId}`);
+  r = await req('GET', '/api/bootstrap');
+  check('bootstrap lists the custom wallpaper', (r.json.customWallpapers || []).some((x) => x.id === customId));
+  r = await req('POST', '/api/settings', { body: { wallpaper: 'custom:doesnotexist' } });
+  check('settings rejects unknown custom wallpaper', r.status === 400 && (await req('GET', '/api/settings')).json.wallpaper === `custom:${customId}`);
+  r = await req('POST', '/api/wallpaper', { raw: Buffer.from('not an image at all'), headers: { 'content-type': 'image/png' } });
+  check('wallpaper upload sniffs content (text refused 415)', r.status === 415 && r.json.refused === true);
+  r = await req('DELETE', `/api/wallpaper/${customId}`);
+  check('deleting the active custom wallpaper falls back to cream', r.status === 200 && r.json.wallpaper === 'cream' && (await req('GET', '/api/settings')).json.wallpaper === 'cream');
+  r = await req('GET', `/api/wallpaper/file/${customId}`);
+  check('deleted wallpaper file is gone (404)', r.status === 404);
+
+  // --- layout: window restore entries ---
+  r = await req('POST', '/api/layout', { body: { windows: [
+    { appId: 'files', x: 30, y: 40, w: 500, h: 380, state: { path: 'v:/work', view: 'list', sort: 'modified', order: 'desc', bogus: 'x' } },
+    { appId: 'terminal', state: { sessionId: 't1' } },
+    { appId: 'editor', state: { tabs: ['v:/notes.md', 'not-a-path'], active: 'v:/notes.md' } },
+  ] } });
+  check('layout saves restorable windows (sanitised)', r.status === 200 && r.json.windows.length === 3
+    && r.json.windows[0].state.path === 'v:/work' && r.json.windows[0].state.view === 'list' && r.json.windows[0].state.bogus === undefined
+    && r.json.windows[2].state.tabs.length === 1 && r.json.windows[2].state.tabs[0] === 'v:/notes.md');
+  r = await req('POST', '/api/layout', { body: { windows: [{ appId: 'settings' }] } });
+  check('layout rejects non-restorable app (settings) 400', r.status === 400);
+  r = await req('POST', '/api/layout', { body: { windows: Array.from({ length: 17 }, () => ({ appId: 'files' })) } });
+  check('layout rejects too many windows 400', r.status === 400);
+  r = await req('POST', '/api/layout', { body: { windows: [{ appId: 'files', state: { path: '/etc/passwd', view: 'weird' } }] } });
+  check('layout drops unsafe state values', r.status === 200 && r.json.windows[0].state.path === undefined && r.json.windows[0].state.view === undefined);
+  r = await req('POST', '/api/layout', { body: { windows: [] } });
+  check('layout windows can be cleared', r.status === 200 && r.json.windows.length === 0);
+
+  // --- settings new keys still validate alongside ---
+  r = await req('POST', '/api/settings', { body: { theme: 'dark' } });
+  check('settings still accept a plain key (regression)', r.status === 200 && r.json.theme === 'dark');
+
   const failedList = results.filter((l) => l.startsWith('FAIL'));
   console.log('\n' + results.join('\n'));
   console.log(`\n${results.length - failedList.length}/${results.length} checks passed`);

@@ -18,14 +18,15 @@ app/server/   server actions (Node, no dependencies)
   status.mjs   /proc + statfs readers (CPU/mem/uptime/storage)
   terminal.mjs tokenised allowlisted command interpreter (English-only; never a shell),
                sessions (cwd + capped history) persisted in terminal.json
+  wallpapers.mjs  custom wallpaper store (content-sniffed PNG/JPEG/WebP/GIF ≤ 8 MiB)
   server.mjs   routes, owner gate, rate limit, CSP, static frontend
 app/web/      frontend (vanilla ES modules; nothing external)
-  index.html · css/app.css · js/{api,icons,wm,ui,files,preview,settings,terminal,editor,main}.js
+  index.html · css/app.css · js/{api,icons,wm,ui,files,preview,settings,terminal,editor,system,main}.js
   assets/fonts (Geist, Geist Mono woff2) · assets/wallpapers (5 svg presets)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   136-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   160-check harness: launch temp instance, exercise actions + security
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -59,6 +60,12 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 | §9.1 bundle locally, no CDN, no importScripts bootstrap | esbuild bundle + build guard + harness greps |
 | §2 text save action with version check | `store.writeTextEntry`, `POST /api/fs/write` (409 conflict carries `currentVersion`) |
 | §5.3/§6.3 file-type routing | `files.js` (`isEditableName` → Editor, else Preview); terminal `open`/`edit` actions |
+| §6.6 System (cards, charts, meters, breakdown, honest labels, poll only while visible+focused) | `system.js` (60-sample ring buffers, inline SVG sparkline, `/api/storage`), `GET /api/storage`, `GET /api/status` (+ trash) |
+| §6.7 Settings (Storage + audit viewer + About) | `settings.js` `fillStorage` / `fillAudit`, `/api/audit` |
+| §6.1 custom wallpaper | `wallpapers.mjs`, `POST/GET/DELETE /api/wallpaper*`, `settings.wallpaper = custom:<id>` with migration on delete/load |
+| §6.3 Recent location | `GET /api/recent`, Files recent view (read-only, 100 newest, own search/sort) |
+| §6.1 layout restore (decision: on) | `layout.windows` (validated, max 16), `wm.getRect()`, per-app `getRestoreState()`, `restoreWindows()` on boot (desktop only) |
+| §6.2 mobile refinement + §7 a11y | dialog focus trap + focus return, long-press context menus (files items, desktop icons), bottom-sheet dialogs < 720 px, status-summary wrap |
 | §6.7 Settings subset (theme, accent, wallpaper, font scale, animations, dock position) | `settings.js` + `settings.mjs` validation |
 | §8.1 owner-only (locked screen, action-layer check) | `auth.mjs`, owner gate in `server.mjs` |
 | §8.3/8.4 path safety + write confinement (v:/ only; no host mount) | `store.mjs`; `hostReadOnlyMount: auto` → no host location shown |
@@ -102,35 +109,58 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 - **Vim mode**: Normal/Insert/Visual motions, `dd`, `yy`, `p`, `u`, `Ctrl+r`, `/search`,
   `:w`, `:q`, `:wq`, `:qall`; `:!command` and `:shell` are refused with an explanation. No
   plugins, no `.vimrc`.
+- **Trash internals without a Trash UI**: the status summary shows a `Trash N` chip only when
+  items exist (opens System → Storage); trash bytes are shown separately and are **not** counted
+  in quota yet (Phase 4 owns the Trash tab, restore, and quota accounting).
+- **System CPU first sample**: `/proc/stat` needs two reads for a CPU percentage; the first
+  sample shows "Not available yet" and the chart fills in 2 s later — never a fake number.
+- **Layout restore scope**: restores Files windows (path/view/sort), Terminal sessions (by
+  session id, cwd and history come from the server), and Editor tabs (saved paths only — an
+  unsaved draft is offered via the draft dialog and labelled as a draft). Settings/System/
+  Preview windows are not restored, and restore is skipped below 720 px (phones open apps
+  full-screen). Geometry is clamped to the viewport on restore.
+- **Custom wallpaper**: PNG/JPEG/WebP/GIF only (magic-byte sniffed), ≤ 8 MiB, stored under
+  `DATA_DIR/wallpapers/`, served from `/api/wallpaper/file/<id>` with `image/*` + nosniff
+  (owner-gated). Deleting the active custom wallpaper falls back to the `cream` preset; a
+  missing custom wallpaper in saved settings migrates to `cream` on load.
+- **Desktop-only pointer gestures**: window drag/resize are pointer-based; touch long-press
+  opens context menus, dialogs become bottom sheets on phones.
 
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, 136/136): everything from Phase 1 (owner
+- **Harness-verified** (`node tests/acceptance.mjs`, 160/160): everything from Phase 1 (owner
   gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota, settings,
-  layout, audit, CSP/static bundling) plus Phase 2: write endpoint (create → v1, version bump,
-  stale 409 with currentVersion, force override, 404 without create, 413 over 2 MiB), terminal
-  session/prompt, grammar refusals (`;` `>` `|` `$` `*`, non-allowlisted `python`/`sudo`,
-  `../../etc/passwd` escape, `host:/`), Linux-faithful file commands (mkdir, cp -r, mv, rm/rmdir
-  errors, tree, find -name, head/tail, grep -n, wc, cat, df -h, free -h, quota, status, history,
-  open, edit, help <cmd>), independent sessions + persisted history, completion, vendor assets
-  served, bundle guard (no CDN host, no importScripts call), editor/terminal settings validation,
-  audit coverage (terminal writes + rejections, no contents).
+  layout, audit, CSP/static bundling) and Phase 2 (write conflicts, terminal grammar + commands,
+  sessions/completion, vendor guard, settings validation), plus Phase 3: storage breakdown
+  (categories set, sums reconcile with `/api/status` quota usage, largest sorted/excludes trash),
+  trash figures in `/api/status`, recent list (newest-first, excludes trash, includes a fresh
+  write), custom wallpapers (PNG magic accepted, served `image/png` + nosniff, settings accept
+  `custom:<id>`, bootstrap lists it, unknown id rejected 400, non-image refused 415, delete
+  falls back to `cream` and the file 404s), layout `windows` (sanitised state, non-restorable
+  app 400, >16 400, unsafe values dropped, clearable), settings regression.
 - **Browser-verified** (headless Chromium, desktop + 390×844 mobile, light + dark):
-  - Phase 1 re-passed: boot/login, Files, drag-drop upload, Preview, settings, WM, mobile.
-  - Terminal: opens with `kongvut@nanako:v:/$`; chips run and refocus the input; `+ session`
-    opens a second session with independent cwd (t1 stayed at v:/ while t2 cd'd into a subfolder);
-    history restored notice after reload; input stays focused after every command; opening the
-    Editor from `edit hello.txt` is not stolen back by the terminal; `ls -l`/`cat` output
-    correct; mobile 390 px shows the key row (Tab / Ctrl+C / ↑ / ↓) with no horizontal scroll.
-  - Editor: content visible after `edit hello.txt` (screenshot-checked: line numbers, text,
-    Vim `--NORMAL--`); Vim `i` → typing → `Esc` → `:w` saved v1→v2; `gg dd` edited line and
-    `Ctrl+S` saved → v3; `:!ls` shows the refusal banner; external write while the tab was open
-    raised the conflict dialog (Reload / Save as copy / Overwrite / Cancel) and Reload restored
-    v4 from the server; dirty-close prompt (Save all / Discard / Cancel) kept the window open on
-    Cancel; a 1.5 s artificially delayed file read after Monaco was already loaded still attached
-    the model correctly (race-safe); second tab + switching works; mobile 390 fills the screen in
-    dark theme (monaco background `rgb(42, 35, 28)`), tab row is a single 33 px line.
-  - Zero console errors / uncaught rejections in every step above.
-- **Owner-retest pending**: typing feel and Thai IME inside Monaco, real phone keyboard
-  behaviour, Vim motions beyond the tested set, long editing sessions, contrast comfort in both
-  themes, terminal readability at the chosen font size, pointer drag/resize and touch targets.
+  - Phase 1 + 2 checks all re-passed (see earlier sections).
+  - Status summary: three meters fill with real numbers (storage % / CPU / RAM) and quick
+    buttons open Files/System; trash chip hidden when empty.
+  - System app: CPU %, memory used/total, uptime duration, per-core bars (6 cores), 2 sparklines,
+    quota + runtime-filesystem rows with basis labels, breakdown bar + 8 legend rows, trash row,
+    captured-time labels; polls only while the window is focused/visible.
+  - Settings: Storage panel shows the same quota/breakdown numbers as System (single source
+    `/api/storage`), audit viewer loads rows (30 shown) with limit selector, custom wallpaper
+    upload via the real file input applied `custom:<id>` as desktop background, deleting it fell
+    back to the `cream` preset and removed the thumb.
+  - Recent: Files → Recent lists the newest files, read-only guard refuses New Folder with a
+    toast, breadcrumb/scope text states the read-only scope; Up returns to Workspace.
+  - Layout restore: opened Files (inside v:/sub), Terminal (session t1) and Editor (demo.txt),
+    waited for the debounced save, reloaded — all three windows came back with the Files path
+    v:/sub, the terminal prompt for t1 and the editor tab showing the saved content, at the
+    saved geometry (clamped). On a 390 px viewport restore is skipped (0 windows) as designed.
+  - Accessibility: dialog traps Tab across its buttons (5 CDP Tabs stayed inside), Escape
+    closes and focus returns to the launcher button; dialog result resolves `null` on Escape.
+  - Mobile: dialog renders as a bottom sheet (y=715, bottom=844 = viewport height, 16 px top
+    radius / 0 bottom), status summary wraps inside 390 px (left 10, right 380), Files
+    full-screen without horizontal scroll; desktop restores normally again after clearing metrics.
+  - Zero console errors / uncaught rejections in every step.
+- **Owner-retest pending**: real phone touch (long-press menus, sheets, keyboard), typing feel
+  and Thai IME in Monaco, contrast comfort in both themes, System readability at small widths,
+  Vim motions beyond the tested set, multi-hour sessions.

@@ -10,19 +10,23 @@ function baseName(p) { const i = p.lastIndexOf('/'); return i < 0 ? p : p.slice(
 function parentOf(p) { if (p === 'v:/') return null; const i = p.lastIndexOf('/'); return i <= 3 ? 'v:/' : p.slice(0, i); }
 function joinPath(dir, name) { return dir === 'v:/' ? `v:/${name}` : `${dir}/${name}`; }
 
-export function openFilesWindow(initialPath = 'v:/') {
+const RECENT = 'recent:/';
+
+export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   const st = {
-    path: initialPath, view: 'grid', sort: 'name', order: 'asc', foldersFirst: true,
+    path: initialPath, view: opts.view === 'list' ? 'list' : 'grid', sort: ['name', 'size', 'type', 'modified'].includes(opts.sort) ? opts.sort : 'name', order: opts.order === 'desc' ? 'desc' : 'asc', foldersFirst: true,
     q: '', recursive: false, entries: [], sel: new Set(), lastIdx: -1, clipboard: null,
     uploads: [], batchMode: null, busy: false,
   };
 
+  const isRecentShim = () => st.path === RECENT;
   const root = document.createElement('div');
   root.className = 'files';
   root.innerHTML = `
     <div class="files-bar">
       <button class="btn btn-ghost btn-icon" data-act="back" title="ย้อนกลับ" aria-label="ย้อนกลับ">${svgGlyph.back}</button>
       <button class="btn btn-ghost btn-icon" data-act="up" title="ขึ้นหนึ่งระดับ" aria-label="ขึ้นหนึ่งระดับ">${svgGlyph.up}</button>
+      <button class="btn btn-ghost btn-icon" data-act="recent" title="Recent — ไฟล์ล่าสุด" aria-label="Recent — ไฟล์ล่าสุด"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
       <div class="crumbs" data-el="crumbs"></div>
       <input class="input searchbox" data-el="search" type="search" placeholder="ค้นหา…" aria-label="ค้นหาไฟล์">
       <button class="btn btn-ghost btn-icon" data-act="sort" title="เรียงลำดับ" aria-label="เรียงลำดับ">
@@ -59,8 +63,9 @@ export function openFilesWindow(initialPath = 'v:/') {
   const elFileInput = $('[data-el=fileinput]');
   const elViewBtn = $('[data-act=view]');
 
-  const win = openWindow({ appId: 'files', title: 'ไฟล์', width: 880, height: 580, minWidth: 320, minHeight: 230, singleton: false, content: root });
+  const win = openWindow({ appId: 'files', title: 'ไฟล์', width: opts.w || 880, height: opts.h || 580, minWidth: 320, minHeight: 230, singleton: false, content: root, x: opts.x, y: opts.y });
   win.setTitle('ไฟล์ — v:/');
+  win.getRestoreState = () => ({ path: isRecentShim() ? 'v:/' : st.path, view: st.view, sort: st.sort, order: st.order });
 
   // navigation history (for the back button)
   st.history = [];
@@ -80,7 +85,28 @@ export function openFilesWindow(initialPath = 'v:/') {
     win.setTitle(`ไฟล์ — ${name}`);
   }
 
+  const isRecent = () => st.path === RECENT;
+  const layoutChanged = () => { try { window.dispatchEvent(new CustomEvent('muse:layout')); } catch { /* ignore */ } };
+
   async function refresh(keepSel = false) {
+    if (isRecent()) {
+      try {
+        const data = await api('/api/recent?limit=100');
+        let list = data.entries.map((x) => ({ ...x, type: 'file' }));
+        const q = st.q.trim().toLowerCase();
+        if (q) list = list.filter((e) => e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q));
+        const dir = st.order === 'desc' ? -1 : 1;
+        const cmp = { name: (a, b) => a.name.localeCompare(b.name), size: (a, b) => a.size - b.size, type: (a, b) => a.name.localeCompare(b.name), modified: (a, b) => String(a.modified).localeCompare(String(b.modified)) }[st.sort] || ((a, b) => a.name.localeCompare(b.name));
+        list.sort((a, b) => dir * cmp(a, b));
+        st.entries = list;
+        st.truncated = false;
+        if (!keepSel) st.sel.clear();
+        render();
+        win.setTitle('ไฟล์ — Recent');
+      } catch (e) { toast(`โหลด Recent ไม่สำเร็จ: ${e.message}`, { err: true }); }
+      updateQuota();
+      return;
+    }
     const params = new URLSearchParams({ path: st.path, sort: st.sort, order: st.order, foldersFirst: st.foldersFirst ? '1' : '0' });
     if (st.q.trim()) { params.set('q', st.q.trim()); if (st.recursive) params.set('recursive', '1'); }
     try {
@@ -110,28 +136,35 @@ export function openFilesWindow(initialPath = 'v:/') {
   function render() {
     // crumbs
     elCrumbs.replaceChildren();
-    const segs = st.path === 'v:/' ? [] : st.path.slice(3).split('/');
-    const mk = (label, targetPath, cur) => {
-      const b = document.createElement('button');
-      b.className = 'crumb' + (cur ? ' cur' : '');
-      b.textContent = label;
-      b.addEventListener('click', () => navTo(targetPath));
-      return b;
-    };
-    elCrumbs.appendChild(mk('v:', 'v:/', segs.length === 0));
-    let acc = 'v:/';
-    segs.forEach((s, i) => {
-      acc = joinPath(acc, s);
-      const sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.textContent = '›';
-      elCrumbs.appendChild(sep);
-      elCrumbs.appendChild(mk(s, acc, i === segs.length - 1));
-    });
+    if (isRecent()) {
+      const rb = document.createElement('button');
+      rb.className = 'crumb cur'; rb.textContent = 'Recent (ล่าสุด)';
+      elCrumbs.appendChild(rb);
+    } else {
+      const segs = st.path === 'v:/' ? [] : st.path.slice(3).split('/');
+      const mk = (label, targetPath, cur) => {
+        const b = document.createElement('button');
+        b.className = 'crumb' + (cur ? ' cur' : '');
+        b.textContent = label;
+        b.addEventListener('click', () => navTo(targetPath));
+        return b;
+      };
+      elCrumbs.appendChild(mk('v:', 'v:/', segs.length === 0));
+      let acc = 'v:/';
+      segs.forEach((s, i) => {
+        acc = joinPath(acc, s);
+        const sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.textContent = '›';
+        elCrumbs.appendChild(sep);
+        elCrumbs.appendChild(mk(s, acc, i === segs.length - 1));
+      });
+    }
 
     // scope text
     const scopeEl = $('[data-el=scope]');
     if (st.q.trim()) scopeEl.textContent = st.recursive ? 'ค้นหา: รวมโฟลเดอร์ย่อย' : 'ค้นหา: เฉพาะโฟลเดอร์นี้';
     else scopeEl.textContent = 'Workspace (v:)';
-    elRecChip.hidden = !st.q.trim();
+    if (isRecent()) scopeEl.textContent = 'Recent — ไฟล์ที่แก้ไขล่าสุด (อ่านอย่างเดียว · 100 ล่าสุด)';
+    elRecChip.hidden = !st.q.trim() || isRecent();
     elRecChip.textContent = `รวมโฟลเดอร์ย่อย: ${st.recursive ? 'เปิด' : 'ปิด'}`;
 
     elViewBtn.innerHTML = st.view === 'grid' ? svgGlyph.list : svgGlyph.grid;
@@ -242,6 +275,21 @@ export function openFilesWindow(initialPath = 'v:/') {
       if (el.isConnected) { const again = elBody.querySelector(`[data-path="${cssEscape(e.path)}"]`); if (again) again.focus?.(); }
     });
     el.addEventListener('dblclick', () => openEntry(e));
+    // touch long-press opens the same context menu as right-click
+    let lpTimer = null;
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse') return;
+      const sx = ev.clientX, sy = ev.clientY;
+      lpTimer = setTimeout(() => { lpTimer = null; itemMenu(e, sx, sy); }, 550);
+      const cancel = (ev2) => {
+        if (ev2.type === 'pointermove' && Math.hypot(ev2.clientX - sx, ev2.clientY - sy) < 8) return;
+        if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+        el.removeEventListener('pointermove', cancel); el.removeEventListener('pointerup', cancel); el.removeEventListener('pointercancel', cancel);
+      };
+      el.addEventListener('pointermove', cancel);
+      el.addEventListener('pointerup', cancel);
+      el.addEventListener('pointercancel', cancel);
+    });
     el.addEventListener('contextmenu', (ev) => {
       ev.preventDefault(); ev.stopPropagation();
       if (!st.sel.has(e.path)) { st.sel.clear(); st.sel.add(e.path); st.lastIdx = st.entries.findIndex((x) => x.path === e.path); render(); }
@@ -278,15 +326,17 @@ export function openFilesWindow(initialPath = 'v:/') {
     openPreview(e.path, e);
   }
 
-  function nav(p) { st.path = p; st.q = ''; elSearch.value = ''; st.sel.clear(); st.lastIdx = -1; refresh(); }
+  function nav(p) { st.path = p; st.q = ''; elSearch.value = ''; st.sel.clear(); st.lastIdx = -1; layoutChanged(); refresh(); }
 
   async function mkDir() {
+    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     const name = await promptDialog({ title: 'โฟลเดอร์ใหม่', text: `สร้างใน ${st.path}`, placeholder: 'ชื่อโฟลเดอร์' });
     if (!name) return;
     try { await api('/api/fs/mkdir', { method: 'POST', body: { dir: st.path, name } }); refresh(); }
     catch (e) { toast(e.message, { err: true }); }
   }
   async function mkFile() {
+    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     const name = await promptDialog({ title: 'ไฟล์ใหม่', text: `สร้างใน ${st.path}`, placeholder: 'ชื่อไฟล์ เช่น note.txt' });
     if (!name) return;
     try { await api('/api/fs/touch', { method: 'POST', body: { dir: st.path, name } }); refresh(); }
@@ -383,6 +433,7 @@ export function openFilesWindow(initialPath = 'v:/') {
   }
 
   async function paste(dest = st.path) {
+    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     if (!st.clipboard) { toast('ยังไม่มีอะไรใน clipboard'); return; }
     if (st.clipboard.op === 'copy') await copyTo(st.clipboard.paths, dest);
     else await moveTo(st.clipboard.paths, dest);
@@ -497,6 +548,7 @@ export function openFilesWindow(initialPath = 'v:/') {
   }
 
   async function uploadFiles(files) {
+    if (isRecent()) { toast('Recent เป็นมุมมองอ่านอย่างเดียว — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     if (!files || !files.length) return;
     st.batchMode = null;
     for (const f of files) await uploadOne(f);
@@ -506,14 +558,15 @@ export function openFilesWindow(initialPath = 'v:/') {
 
   // ---------- events ----------
   root.querySelector('[data-act=back]').addEventListener('click', () => { const p = st.history.pop(); if (p !== undefined) nav(p); });
-  root.querySelector('[data-act=up]').addEventListener('click', () => { const p = parentOf(st.path); if (p) nav(p); });
+  root.querySelector('[data-act=up]').addEventListener('click', () => { if (isRecent()) return nav('v:/'); const p = parentOf(st.path); if (p) nav(p); });
+  root.querySelector('[data-act=recent]').addEventListener('click', () => { if (isRecent()) return; st.history.push(st.path); nav(RECENT); });
   elRecChip.addEventListener('click', () => { st.recursive = !st.recursive; st.lastIdx = -1; refresh(); });
   elSearch.addEventListener('input', () => {
     st.q = elSearch.value;
     clearTimeout(elSearch._t);
     elSearch._t = setTimeout(() => refresh(), 220);
   });
-  $('[data-act=view]').addEventListener('click', () => { st.view = st.view === 'grid' ? 'list' : 'grid'; render(); });
+  $('[data-act=view]').addEventListener('click', () => { st.view = st.view === 'grid' ? 'list' : 'grid'; render(); layoutChanged(); });
   $('[data-act=newfolder]').addEventListener('click', mkDir);
   $('[data-act=newfile]').addEventListener('click', mkFile);
   $('[data-act=upload]').addEventListener('click', () => elFileInput.click());

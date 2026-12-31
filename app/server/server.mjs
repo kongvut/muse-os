@@ -14,6 +14,7 @@ import { status } from './status.mjs';
 import { currentLayout, loadLayout, saveLayout, validateLayoutPatch } from './layout.mjs';
 import { HttpError, json, jsonError, parseCookies, readBody, readJson, send } from './util.mjs';
 import { closeSession, completeTerminal, createSession, listSessions, loadTerminal, promptFor, runTerminal } from './terminal.mjs';
+import { addCustom, findCustom, initWallpapers, listCustom, removeCustom } from './wallpapers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(HERE, '..', 'web');
@@ -96,12 +97,83 @@ route('GET', '/api/bootstrap', async ({ req, res }) => {
     settings: currentSettings(),
     layout: currentLayout(),
     wallpapers: WALLPAPERS,
+    customWallpapers: await listCustom(),
     limits: { maxUploadFileMiB: c.maxUploadFileMiB, maxTextEditMiB: c.maxTextEditMiB },
   });
 });
 
 route('GET', '/api/status', async ({ req, res }) => {
-  json(res, 200, await status());
+  const st = await status();
+  let trash = { files: 0, bytes: 0 };
+  try {
+    const tr = await store.listTrash();
+    trash = { files: tr.length, bytes: tr.reduce((a, x) => a + (Number(x.size) || 0), 0) };
+  } catch { /* ignore */ }
+  json(res, 200, { ...st, trash });
+});
+
+// ---- storage breakdown, recent, wallpapers (Phase 3) ----
+route('GET', '/api/storage', async ({ req, res }) => {
+  const st = await status();
+  const bd = await store.storageBreakdown();
+  json(res, 200, {
+    capturedAt: st.ts,
+    quotaBytes: st.storage.quotaBytes,
+    usedBytes: st.storage.usedBytes,
+    quotaBasis: st.storage.quotaBasis,
+    runtimeFs: st.storage.runtimeFs,
+    categories: bd.categories,
+    largest: bd.largest,
+  });
+});
+
+route('GET', '/api/recent', async ({ req, res, url }) => {
+  const limit = Number(url.searchParams.get('limit') || 50);
+  json(res, 200, { capturedAt: new Date().toISOString(), entries: await store.recentFiles(limit) });
+});
+
+route('GET', '/api/wallpapers', async ({ req, res }) => {
+  json(res, 200, { presets: WALLPAPERS, custom: await listCustom() });
+});
+
+route('POST', '/api/wallpaper', async ({ req, res }) => {
+  const buf = await readBody(req, 8 * 1024 * 1024 + 4096);
+  try {
+    const w = await addCustom(buf);
+    await audit({ action: 'wallpaper.add', target: w.id, result: 'ok' });
+    json(res, 200, { ...w, wallpaper: `custom:${w.id}` });
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'wallpaper.add', target: null, result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('DELETE', '/api/wallpaper/' + P, async ({ req, res, url }) => {
+  const id = url.pathname.split('/').pop();
+  try {
+    await removeCustom(id);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'wallpaper.delete', target: id, result: 'rejected', note: err.message });
+    throw err;
+  }
+  if (currentSettings().wallpaper === `custom:${id}`) {
+    await saveSettings(validatePatch({ wallpaper: 'cream' }, currentSettings()));
+  }
+  await audit({ action: 'wallpaper.delete', target: id, result: 'ok' });
+  json(res, 200, { ok: true, wallpaper: currentSettings().wallpaper });
+});
+
+route('GET', '/api/wallpaper/file/' + P, async ({ req, res, url }) => {
+  const id = url.pathname.split('/').pop();
+  const f = await findCustom(id);
+  if (!f) throw new HttpError(404, 'wallpaper not found');
+  res.writeHead(200, {
+    'Content-Type': f.mime,
+    'Content-Length': f.size,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=3600',
+  });
+  createReadStream(f.abs).pipe(res);
 });
 
 // ---- filesystem actions ----
@@ -375,6 +447,7 @@ export async function start() {
   await loadLayout();
   await initUploads();
   await loadTerminal();
+  await initWallpapers();
   const cfg = getConfig();
   const port = Number(process.env.PORT || cfg.port || 9130);
   const host = process.env.HOST || cfg.host || '127.0.0.1';

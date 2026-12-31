@@ -55,7 +55,7 @@ export async function openNewTerminalSession() {
   } catch (e) { toast(`สร้างเซสชันไม่สำเร็จ: ${e.message}`, { err: true }); return null; }
 }
 
-export function openSessionWindow(session) {
+export function openSessionWindow(session, opts = {}) {
   const existing = windows.get(session.id);
   if (existing) { existing.win.restore(); existing.win.focus(); return existing.win; }
 
@@ -82,7 +82,7 @@ export function openSessionWindow(session) {
     histIdx: null, queue: Promise.resolve(), closed: false,
   };
 
-  const win = openWindow({ appId: 'terminal', title: 'Terminal', width: 720, height: 420, minWidth: 300, minHeight: 200, singleton: false, content: root });
+  const win = openWindow({ appId: 'terminal', title: 'Terminal', width: opts.w || 720, height: opts.h || 420, minWidth: 300, minHeight: 200, singleton: false, content: root, x: opts.x, y: opts.y });
   windows.set(st.id, { win, st });
 
   function scrollBottom() { scrollEl.scrollTop = scrollEl.scrollHeight; }
@@ -252,6 +252,7 @@ export function openSessionWindow(session) {
     if (cfg) setPrompt(`${cfg.terminalUsername}@${String(cfg.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '')}:${st.cwd}$ `);
   }
 
+  win.getRestoreState = () => ({ sessionId: st.id });
   win.onClose = () => {
     st.closed = true;
     window.removeEventListener('muse:settings', onSettings);

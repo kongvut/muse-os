@@ -112,7 +112,7 @@ function applyThemeToEditor() {
 }
 
 // ---------------- window & chrome ----------------
-function ensureWindow() {
+function ensureWindow(opts = {}) {
   if (win && win.el && document.body.contains(win.el)) return win;
   const root = document.createElement('div');
   root.className = 'ed';
@@ -135,8 +135,9 @@ function ensureWindow() {
   posEl = root.querySelector('.ed-pos');
   infoEl = root.querySelector('.ed-info');
 
-  win = openWindow({ appId: 'editor', title: 'เอดิเตอร์', width: 880, height: 580, minWidth: 320, minHeight: 240, singleton: true, content: root });
+  win = openWindow({ appId: 'editor', title: 'เอดิเตอร์', width: opts.w || 880, height: opts.h || 580, minWidth: 320, minHeight: 240, singleton: true, content: root, x: opts.x, y: opts.y });
   win.beforeClose = () => confirmCloseWindow();
+  win.getRestoreState = () => ({ tabs: tabs.filter((t) => t.status === 'done' && t.model).map((t) => t.path), active: activeTab ? activeTab.path : undefined });
   win.onClose = () => cleanupWindow();
   window.addEventListener('muse:settings', onSettingsChanged);
   applyChromeFont();
@@ -424,9 +425,21 @@ async function loadTab(tab) {
   }
 }
 
-export function openEditorWindow() {
-  ensureWindow();
+export function openEditorWindow(opts = {}) {
+  ensureWindow(opts);
   win.restore(); win.focus();
+  return win;
+}
+
+/** Restore editor tabs from saved layout (saved paths only — drafts stay labelled drafts). */
+export async function restoreEditorWindow(opts = {}, tabsList = [], activePath) {
+  ensureWindow(opts);
+  win.restore(); win.focus();
+  for (const p of tabsList) await openEditorFile(p);
+  if (activePath) {
+    const t = tabs.find((x) => x.path === activePath);
+    if (t) setActive(t);
+  }
   return win;
 }
 

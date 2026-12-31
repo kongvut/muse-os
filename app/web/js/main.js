@@ -5,6 +5,7 @@ import { openFilesWindow } from './files.js';
 import { openSettingsWindow } from './settings.js';
 import { openTerminalWindow } from './terminal.js';
 import { openEditorWindow } from './editor.js';
+import { openSystemWindow } from './system.js';
 import { appArt } from './icons.js';
 import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
 
@@ -19,6 +20,7 @@ export const APPS = [
   { id: 'terminal', name: 'เทอร์มินัล', icon: 'terminal', singleton: false, width: 720, height: 420, minWidth: 300, minHeight: 200, opensFileTypes: [], open: () => openTerminalWindow() },
   { id: 'editor', name: 'เอดิเตอร์', icon: 'editor', singleton: true, width: 880, height: 580, minWidth: 320, minHeight: 240, opensFileTypes: ['text', 'code'], open: () => openEditorWindow() },
   { id: 'preview', name: 'ดูตัวอย่าง', icon: 'preview', singleton: false, width: 720, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['image', 'pdf'], open: () => toast('เปิดดูตัวอย่าง: เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก)') },
+  { id: 'system', name: 'ระบบ', icon: 'system', singleton: true, width: 860, height: 620, minWidth: 320, minHeight: 260, opensFileTypes: [], open: () => openSystemWindow() },
   { id: 'settings', name: 'ตั้งค่า', icon: 'settings', singleton: true, width: 640, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: [], open: () => openSettingsWindow(ctx) },
 ];
 const appById = (id) => APPS.find((a) => a.id === id);
@@ -61,6 +63,13 @@ function resolveTheme(s) {
   return s.theme;
 }
 
+function wallpaperUrl(w) {
+  if (typeof w === 'string' && w.startsWith('custom:')) return `/api/wallpaper/file/${encodeURIComponent(w.slice(7))}`;
+  return `/assets/wallpapers/${w}.svg`;
+}
+
+export { wallpaperUrl };
+
 function applySettings(s) {
   const html = document.documentElement;
   html.dataset.theme = resolveTheme(s);
@@ -69,21 +78,22 @@ function applySettings(s) {
   html.classList.toggle('no-anim', !s.windowAnimations);
   document.body.classList.toggle('dock-top', s.dockPosition === 'top');
   const wp = $('#wallpaper');
-  if (wp) wp.style.backgroundImage = `url(/assets/wallpapers/${s.wallpaper}.svg)`;
+  if (wp) wp.style.backgroundImage = `url(${wallpaperUrl(s.wallpaper)})`;
   window.dispatchEvent(new CustomEvent('muse:settings', { detail: s }));
 }
 
 async function initShell() {
   const boot = await api('/api/bootstrap');
   ctx = {
-    config: boot.config, settings: boot.settings, layout: boot.layout, wallpapers: boot.wallpapers, limits: boot.limits, apps: APPS,
+    config: boot.config, settings: boot.settings, layout: boot.layout, wallpapers: boot.wallpapers, limits: boot.limits, customWallpapers: boot.customWallpapers || [], apps: APPS,
     updateSettings(patch) { return updateSettings(patch); },
     previewSettings(patch) { applySettings({ ...ctx.settings, ...patch }); },
   };
   window.__museCtx = ctx;
   if (!shellReady) {
     initWM($('#windows'));
-    window.addEventListener('wm:change', renderDock);
+    window.addEventListener('wm:change', () => { renderDock(); scheduleLayoutSave(); });
+    window.addEventListener('muse:layout', scheduleLayoutSave);
     initChrome();
     shellReady = true;
   }
@@ -93,6 +103,7 @@ async function initShell() {
   renderIcons();
   renderDock();
   renderLauncher();
+  if (!window.__museRestored) { window.__museRestored = true; setTimeout(() => restoreWindows(boot.layout.windows), 200); }
 }
 
 async function updateSettings(patch) {
@@ -125,13 +136,19 @@ function renderIcons() {
     el.innerHTML = `<span class="di-art">${appArt(app.id, 48)}</span><span class="di-label"></span>`;
     el.querySelector('.di-label').textContent = app.name;
     setIconPos(el, pos.x, pos.y);
-    let moved = false, dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    let moved = false, dragging = false, sx = 0, sy = 0, ox = 0, oy = 0, lpTimer = null;
 
     el.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
       dragging = true; moved = false;
       sx = ev.clientX; sy = ev.clientY; ox = Number(el.dataset.x); oy = Number(el.dataset.y);
       el.setPointerCapture(ev.pointerId);
+      if (ev.pointerType !== 'mouse') {
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          if (!moved) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: sx, clientY: sy }));
+        }, 550);
+      }
     });
     el.addEventListener('pointermove', (ev) => {
       if (!dragging) return;
@@ -143,6 +160,7 @@ function renderIcons() {
       setIconPos(el, Math.min(maxX, Math.max(0, ox + dx)), Math.min(maxY, Math.max(0, oy + dy)));
     });
     const end = async (ev) => {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
       if (!dragging) return;
       dragging = false;
       if (moved) {
@@ -260,17 +278,40 @@ function tickClock() {
   if (de) de.textContent = d;
 }
 
+function setFill(id, pct) {
+  const el = $('#' + id);
+  if (!el) return;
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  el.style.width = `${p}%`;
+  el.classList.toggle('warn', p >= 70 && p < 90);
+  el.classList.toggle('crit', p >= 90);
+}
+
 async function pollStatus() {
   if (!ctx) return;
   try {
     const s = await api('/api/status');
     const st = s.storage;
-    const pct = st.quotaBytes ? Math.round((st.usedBytes / st.quotaBytes) * 100) : 0;
-    const elStore = $('#ss-storage'); if (elStore) elStore.textContent = `area ${pct}%`;
+    const pct = st.quotaBytes ? (st.usedBytes / st.quotaBytes) * 100 : 0;
+    const elStore = $('#ss-storage'); if (elStore) elStore.textContent = `area ${pct.toFixed(1)}%`;
+    setFill('ss-storage-fill', pct);
     const elCpu = $('#ss-cpu');
-    if (elCpu) { if (s.cpu.percent === null || s.cpu.percent === undefined) elCpu.style.display = 'none'; else elCpu.textContent = `CPU ${Math.round(s.cpu.percent)}%`; }
+    if (elCpu) {
+      if (s.cpu.percent === null || s.cpu.percent === undefined) { elCpu.textContent = 'CPU —'; elCpu.parentElement.style.opacity = '.55'; }
+      else { elCpu.textContent = `CPU ${Math.round(s.cpu.percent)}%`; setFill('ss-cpu-fill', s.cpu.percent); }
+    }
     const elMem = $('#ss-mem');
-    if (elMem) { const mp = s.mem.totalBytes ? Math.round((s.mem.usedBytes / s.mem.totalBytes) * 100) : null; if (mp === null) elMem.style.display = 'none'; else elMem.textContent = `RAM ${mp}%`; }
+    if (elMem) {
+      const mp = s.mem.totalBytes ? (s.mem.usedBytes / s.mem.totalBytes) * 100 : null;
+      if (mp === null) { elMem.textContent = 'RAM —'; elMem.parentElement.style.opacity = '.55'; }
+      else { elMem.textContent = `RAM ${Math.round(mp)}%`; setFill('ss-mem-fill', mp); }
+    }
+    const tr = $('#ss-trash');
+    if (tr) {
+      const n = s.trash ? s.trash.files : 0;
+      if (n > 0) { tr.classList.remove('hidden'); tr.textContent = `Trash ${n}`; }
+      else tr.classList.add('hidden');
+    }
   } catch { /* keep last values */ }
 }
 
@@ -282,6 +323,16 @@ function initChrome() {
     if (ev.key === 'Escape') { closeLauncher(); closeMenu(); }
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (ctx) applySettings(ctx.settings); });
+  const qFiles = $('#ss-open-files');
+  if (qFiles) qFiles.addEventListener('click', () => appById('files')?.open());
+  const qSys = $('#ss-open-system');
+  if (qSys) qSys.addEventListener('click', () => appById('system')?.open());
+  const trChip = $('#ss-trash');
+  if (trChip) {
+    const openTrash = () => { appById('system')?.open(); toast('Trash UI จะมาใน Phase 4 — ดูปริมาณได้ที่ System → Storage'); };
+    trChip.addEventListener('click', openTrash);
+    trChip.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openTrash(); } });
+  }
   setInterval(tickClock, 1000);
   tickClock();
   setInterval(pollStatus, 30000);
@@ -289,3 +340,54 @@ function initChrome() {
 }
 
 boot();
+
+// ---------- layout restore (apps, locations, terminal sessions, editor tabs) ----------
+const RESTORABLE = new Set(['files', 'terminal', 'editor']);
+let layoutSaveTimer = null;
+
+function scheduleLayoutSave() {
+  if (!shellReady || !ctx || !window.__museRestored) return;
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = setTimeout(saveWindowStates, 900);
+}
+
+async function saveWindowStates() {
+  if (!ctx) return;
+  try {
+    const windowsState = [];
+    for (const w of allWindows()) {
+      if (!RESTORABLE.has(w.appId) || typeof w.getRestoreState !== 'function') continue;
+      const r = w.getRect ? w.getRect() : {};
+      windowsState.push({ appId: w.appId, x: r.x, y: r.y, w: r.w, h: r.h, state: w.getRestoreState() });
+    }
+    ctx.layout = await api('/api/layout', { method: 'POST', body: { windows: windowsState } });
+  } catch { /* layout save is best-effort */ }
+}
+
+async function restoreWindows(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  if (window.matchMedia('(max-width: 719px)').matches) return; // phones: no geometry restore
+  for (const w of list) {
+    const geom = { x: w.x, y: w.y, w: w.w, h: w.h };
+    try {
+      if (w.appId === 'files') {
+        const m = await import('./files.js');
+        m.openFilesWindow((w.state && w.state.path) || 'v:/', { ...geom, view: w.state && w.state.view, sort: w.state && w.state.sort, order: w.state && w.state.order });
+      } else if (w.appId === 'terminal') {
+        const sid = w.state && w.state.sessionId;
+        if (!sid) continue;
+        const sessions = (await api('/api/terminal/sessions')).sessions;
+        const s = sessions.find((x) => x.id === sid);
+        if (!s) continue;
+        const m = await import('./terminal.js');
+        m.openSessionWindow(s, geom);
+      } else if (w.appId === 'editor') {
+        const tabsList = (w.state && w.state.tabs) || [];
+        if (!tabsList.length) continue;
+        const m = await import('./editor.js');
+        await m.restoreEditorWindow(geom, tabsList, w.state && w.state.active);
+      }
+    } catch { /* a failed restore never breaks the shell */ }
+  }
+  scheduleLayoutSave();
+}

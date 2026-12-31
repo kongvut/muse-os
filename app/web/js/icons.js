@@ -10,6 +10,8 @@ export function appArt(id, size = 44) {
       return `<svg ${s}><rect x="5" y="8" width="38" height="32" rx="8" fill="#3A2F26"/><path d="M13 18l6 6-6 6" stroke="#9FD6A6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="22" y="29" width="12" height="2.6" rx="1.3" fill="#F4EBDD"/></svg>`;
     case 'editor':
       return `<svg ${s}><path d="M10 8h20l8 8v24H10V8Z" fill="var(--surface-3)"/><path d="M30 8l8 8h-8V8Z" fill="var(--accent-2)"/><rect x="16" y="22" width="16" height="2.4" rx="1.2" fill="var(--accent)"/><rect x="16" y="28" width="11" height="2.4" rx="1.2" fill="var(--muted)"/></svg>`;
+    case 'system':
+      return `<svg ${s}><circle cx="24" cy="26" r="15" fill="var(--surface-3)"/><path d="M24 26l7-7" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="26" r="3" fill="var(--accent-2)"/><rect x="14" y="6" width="20" height="4" rx="2" fill="var(--muted)" opacity=".55"/></svg>`;
     case 'preview':
       return `<svg ${s}><rect x="6" y="9" width="36" height="30" rx="7" fill="var(--accent)"/><circle cx="17" cy="19" r="4" fill="#FFD9A8"/><path d="M10 34l9-10 6 6 5-5 8 9H14a4 4 0 0 1-4-0Z" fill="#fff" opacity=".75"/></svg>`;
     default:

@@ -51,6 +51,7 @@ export function openMenu(items, x, y) {
  *  Resolves with { value, input?, checked? } or null when cancelled/ESC. */
 export function dialog(opts) {
   return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
     const host = document.getElementById('modal-host');
     const back = document.createElement('div');
     back.className = 'dialog-backdrop';
@@ -92,6 +93,7 @@ export function dialog(opts) {
       if (settled) return; settled = true;
       document.removeEventListener('keydown', onKey, true);
       back.remove();
+      try { if (prevFocus && typeof prevFocus.focus === 'function' && document.contains(prevFocus)) prevFocus.focus(); } catch { /* ignore */ }
       resolve(val);
     };
     for (const b of buttons) {
@@ -106,6 +108,17 @@ export function dialog(opts) {
     back.appendChild(box);
     host.appendChild(back);
     const onKey = (ev) => {
+      if (ev.key === 'Tab') {
+        // focus trap: keep keyboard focus inside the dialog
+        const focusables = [...box.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((n) => !n.disabled && n.offsetParent !== null);
+        if (focusables.length) {
+          const first = focusables[0]; const last = focusables[focusables.length - 1];
+          if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+          else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+          else if (!box.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+        }
+        return;
+      }
       if (ev.key === 'Escape') { ev.stopPropagation(); finish(null); }
       if (ev.key === 'Enter' && inputEl && document.activeElement === inputEl) {
         ev.preventDefault();
