@@ -382,6 +382,14 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
 - **Disclosures**: visual-only; the Markdown renderer was not extended — the table/nested-list
   CSS is defensive styling, not a renderer feature. Grid thumbs/glyph tiles, image checkerboard
   and all styling are CSS-only; `fileIcon()` is unchanged from the icon rework.
+- **Review pass**: two state-style regressions found on re-check were fixed — primary accent
+  buttons keep their accent fill while pressed (keyboard/touch `:active` had fallen through
+  to the shared `.btn:active` surface fill: white on surface-3 1.38:1 in light; now white on
+  accent 4.62:1 in both themes), and the custom-wallpaper delete badge uses the dark `--bg`
+  glyph on `--danger` in dark theme (white on `--danger` was 2.04:1; now 8.55:1, light stays
+  white on danger 6.54:1). The media seek slider now matches the base range selector's
+  specificity so the 4 px track applies, and the ZIP progress track/fill share the uploads
+  pill radius.
 
 ## Verification split (BUILD §9.4)
 
@@ -505,6 +513,12 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
   button and inputs/selects (accent border + 3 px ring after the 0.15 s transition);
   reduced-motion emulation gives 0 s transitions on rows/swatches/thumbs/meter fills; audit
   rejected row shows danger result text + 3 px inset rule with the toolbar `position: sticky`.
+- **Phase 3 review pass verified in the browser** (headless Chromium 1280×800, light + dark
+  via Settings): keyboard Space press on a primary accent button computed background
+  `rgb(0, 107, 255)` with white text (4.62:1, `:active` true, `:hover` false — no fallback to
+  the surface fill); dark hover on the custom-wallpaper delete badge computed
+  `rgb(30, 25, 21)` on `rgb(255, 155, 138)` (8.55:1) with the light hover unchanged
+  (6.54:1); a `.pv-ctrl` seek slider computes to 4 px; harness 198/198 after the edits.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
   a real display), playback with real media files and a browser with codecs, large ZIP export

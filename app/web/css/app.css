@@ -68,6 +68,7 @@ button { cursor: pointer; }
 .btn-accent { background: var(--accent); color: #fff; border-color: transparent; }
 .btn-accent:hover { filter: brightness(1.06); }
 .btn.btn-accent:hover { background: var(--accent); filter: brightness(1.06); }
+.btn.btn-accent:active { background: var(--accent); }
 .btn-ghost { background: transparent; border-color: transparent; }
 .btn-ghost:hover { background: var(--surface-2); }
 .btn-icon { width: 32px; height: 32px; padding: 0; justify-content: center; }
@@ -667,6 +668,7 @@ html[data-theme="dark"] .set-storage { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); 
 .wp-custom { position: relative; display: block; }
 .wp-del { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: .8rem; line-height: 1; cursor: pointer; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(40, 25, 10, .15); transition: background-color .15s var(--ease), color .15s var(--ease); }
 .wp-del:hover { background: var(--danger); color: #fff; border-color: transparent; }
+html[data-theme="dark"] .wp-del:hover { color: var(--bg); }
 .wp-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wallpaper-upload { width: 100%; aspect-ratio: 16 / 10; height: auto; border-radius: 10px; border: 1px dashed var(--border); background: transparent; color: var(--muted); font-size: .7rem; font-weight: 600; cursor: pointer; display: grid; place-items: center; padding: 0 4px; transition: border-color .15s var(--ease), color .15s var(--ease), background-color .15s var(--ease); }
 .wallpaper-upload:hover { border-color: var(--accent); color: var(--text); background: var(--surface-2); }
@@ -695,8 +697,8 @@ html[data-theme="dark"] .set-storage { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); 
 .toast-act:hover { background: rgba(255, 255, 255, .15); }
 .zip-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: .76rem; }
 .zip-txt { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.zip-track { flex: 1; height: 6px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
-.zip-fill { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 4px; transition: width .15s linear; }
+.zip-track { flex: 1; height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.zip-fill { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 999px; transition: width .15s linear; }
 
 /* ======================= Phase 4: Preview (Markdown, media, ZIP) ======================= */
 .pv-body-md { display: block; padding: 0; background: var(--surface); }
@@ -740,7 +742,7 @@ html[data-theme="dark"] .pv-media { box-shadow: 0 2px 10px rgba(0, 0, 0, .3); }
 .pv-ctrl { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
 .pv-ctrl .btn { padding: 5px 10px; font-size: .76rem; border-radius: 8px; background: var(--surface); }
 .pv-ctrl .btn:hover { background: var(--surface-3); }
-.pv-ctrl .slider { height: 4px; flex: 1; width: auto; min-width: 0; accent-color: var(--accent); }
+.pv-ctrl input[type="range"].slider { height: 4px; flex: 1; width: auto; min-width: 0; accent-color: var(--accent); }
 .pv-seek { flex: 1; }
 .pv-time { font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pv-media-err { text-align: center; font-size: .85rem; color: var(--muted); display: flex; flex-direction: column; gap: 12px; align-items: center; padding: 20px 16px; border: 1px dashed var(--border); border-radius: 12px; background: var(--surface-2); width: 100%; }
