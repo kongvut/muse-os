@@ -49,40 +49,47 @@ async function load(win, root, vpath, name) {
   try { st = await api(`/api/fs/stat?path=${encodeURIComponent(vpath)}`); }
   catch (e) { body.textContent = `เปิดไฟล์ไม่ได้: ${e.message}`; return; }
 
-  const titleEl = document.createElement('strong'); titleEl.textContent = st.name;
+  const titleEl = document.createElement('strong'); titleEl.className = 'pv-title'; titleEl.textContent = st.name;
   const meta = document.createElement('div'); meta.className = 'pv-meta';
   const kind = kindOf(st.name);
   const bits = [fmtBytes(st.size), fmtTime(st.modified), st.path];
   if (st.version) bits.push(`v${st.version}`);
-  for (const b of bits) { const s = document.createElement('span'); s.textContent = b; meta.appendChild(s); }
+  for (const b of bits) { const s = document.createElement('span'); s.className = 'pv-meta-item'; s.textContent = b; meta.appendChild(s); }
+  const headMain = document.createElement('div'); headMain.className = 'pv-head-main';
+  headMain.append(titleEl, meta);
+  const tools = document.createElement('div'); tools.className = 'pv-head-tools';
   const dlBtn = document.createElement('a');
-  dlBtn.className = 'btn pv-download'; dlBtn.textContent = 'ดาวน์โหลด';
+  dlBtn.className = 'btn btn-accent pv-download'; dlBtn.textContent = 'ดาวน์โหลด';
   dlBtn.href = rawUrl(vpath, { download: true });
   dlBtn.setAttribute('download', st.name);
   dlBtn.setAttribute('aria-label', `ดาวน์โหลด ${st.name}`);
-  head.append(titleEl, meta, dlBtn);
+  tools.appendChild(dlBtn);
+  head.append(headMain, tools);
 
   const ext = extOf(st.name);
-  if (kind === 'image') return renderImage(head, body, st, vpath);
-  if (kind === 'pdf') return renderPdf(head, body, st, vpath);
-  if (MD_EXT.has(ext)) return renderMarkdown(head, body, st, vpath);
-  if (VIDEO_EXT.has(ext)) return renderMedia(head, body, st, vpath, 'video');
-  if (AUDIO_EXT.has(ext)) return renderMedia(head, body, st, vpath, 'audio');
-  if (ext === 'zip') return renderZipList(head, body, st, vpath);
-  if (kind === 'text') return renderText(head, body, st, vpath);
+  if (kind === 'image') return renderImage(head, tools, body, st, vpath);
+  if (kind === 'pdf') return renderPdf(head, tools, body, st, vpath);
+  if (MD_EXT.has(ext)) return renderMarkdown(head, tools, body, st, vpath);
+  if (VIDEO_EXT.has(ext)) return renderMedia(head, tools, body, st, vpath, 'video');
+  if (AUDIO_EXT.has(ext)) return renderMedia(head, tools, body, st, vpath, 'audio');
+  if (ext === 'zip') return renderZipList(head, tools, body, st, vpath);
+  if (kind === 'text') return renderText(head, tools, body, st, vpath);
   return renderOther(body, st, kind);
 }
 
-function renderImage(head, body, st, vpath) {
+function renderImage(head, tools, body, st, vpath) {
+  body.classList.add('pv-body-image');
   const zoomWrap = document.createElement('div');
-  zoomWrap.style.cssText = 'display:flex;gap:6px;align-items:center;margin-left:auto;';
-  const bFit = document.createElement('button'); bFit.className = 'btn btn-ghost btn-icon'; bFit.textContent = 'พอดี'; bFit.title = 'พอดีหน้าต่าง';
-  const b100 = document.createElement('button'); b100.className = 'btn btn-ghost btn-icon'; b100.textContent = '100%'; b100.title = 'ขนาดจริง';
+  zoomWrap.className = 'pv-zoom';
+  const bFit = document.createElement('button'); bFit.className = 'btn btn-ghost btn-icon pv-zoom-fit';
+  bFit.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+  bFit.title = 'พอดีหน้าต่าง'; bFit.setAttribute('aria-label', 'พอดีหน้าต่าง');
+  const b100 = document.createElement('button'); b100.className = 'btn btn-ghost pv-zoom-fit'; b100.textContent = '100%'; b100.title = 'ขนาดจริง';
   const bMinus = document.createElement('button'); bMinus.className = 'btn btn-ghost btn-icon'; bMinus.textContent = '−'; bMinus.title = 'ซูมออก';
   const bPlus = document.createElement('button'); bPlus.className = 'btn btn-ghost btn-icon'; bPlus.textContent = '+'; bPlus.title = 'ซูมเข้า';
-  const zLbl = document.createElement('span'); zLbl.className = 'chip'; zLbl.textContent = 'พอดี';
+  const zLbl = document.createElement('span'); zLbl.className = 'chip pv-zoom-lbl'; zLbl.textContent = 'พอดี';
   zoomWrap.append(bMinus, zLbl, bPlus, bFit, b100);
-  head.appendChild(zoomWrap);
+  tools.appendChild(zoomWrap);
 
   const img = document.createElement('img');
   img.className = 'pv-img';
@@ -94,6 +101,7 @@ function renderImage(head, body, st, vpath) {
   };
   img.addEventListener('load', () => {
     const dim = document.createElement('span');
+    dim.className = 'pv-meta-item';
     dim.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
     head.querySelector('.pv-meta').appendChild(dim);
     apply();
@@ -107,31 +115,37 @@ function renderImage(head, body, st, vpath) {
   body.appendChild(img);
 }
 
-function renderPdf(head, body, st, vpath) {
+function renderPdf(head, tools, body, st, vpath) {
+  body.classList.add('pv-body-pdf');
   const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'PDF viewer ของเบราว์เซอร์ (หน้าจอ/ซูม ใช้ของตัว viewer)';
-  head.appendChild(note);
+  tools.appendChild(note);
+  const frame = document.createElement('div'); frame.className = 'pv-pdf-frame';
   const embed = document.createElement('embed');
   embed.className = 'pv-pdf';
   embed.type = 'application/pdf';
   embed.src = rawUrl(vpath);
-  body.appendChild(embed);
+  const cap = document.createElement('div'); cap.className = 'pv-pdf-cap';
+  cap.textContent = 'PDF viewer ของเบราว์เซอร์ — หากไม่แสดงผล ให้ดาวน์โหลดไฟล์ไปเปิดภายนอก';
+  frame.append(embed, cap);
+  body.appendChild(frame);
 }
 
-async function openInEditor(head, vpath) {
+async function openInEditor(tools, vpath) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = 'เปิดในเอดิเตอร์';
   b.addEventListener('click', async () => { const m = await import('./editor.js'); m.openEditorFile(vpath); });
-  head.appendChild(b);
+  tools.appendChild(b);
 }
 
-async function renderText(head, body, st, vpath) {
-  openInEditor(head, vpath);
-  const wrapBtn = document.createElement('button'); wrapBtn.className = 'btn btn-ghost'; wrapBtn.textContent = 'ตัดบรรทัด: เปิด';
-  const findInput = document.createElement('input'); findInput.className = 'input'; findInput.style.width = '150px'; findInput.placeholder = 'ค้นหาในไฟล์'; findInput.setAttribute('aria-label', 'ค้นหาในไฟล์');
+async function renderText(head, tools, body, st, vpath) {
+  body.classList.add('pv-body-text');
+  openInEditor(tools, vpath);
+  const wrapBtn = document.createElement('button'); wrapBtn.className = 'btn btn-ghost pv-wrap-btn'; wrapBtn.textContent = 'ตัดบรรทัด: เปิด'; wrapBtn.setAttribute('aria-pressed', 'true');
+  const findInput = document.createElement('input'); findInput.className = 'input pv-find-input'; findInput.placeholder = 'ค้นหาในไฟล์'; findInput.setAttribute('aria-label', 'ค้นหาในไฟล์');
   const findBtn = document.createElement('button'); findBtn.className = 'btn btn-ghost'; findBtn.textContent = 'ถัดไป';
   const findWrap = document.createElement('div'); findWrap.className = 'pv-find';
   findWrap.append(findInput, findBtn);
-  head.append(findWrap, wrapBtn);
+  tools.append(findWrap, wrapBtn);
 
   const textWrap = document.createElement('div');
   textWrap.className = 'pv-text';
@@ -167,7 +181,7 @@ async function renderText(head, body, st, vpath) {
       const mark = document.createElement('mark');
       mark.textContent = content.slice(i, i + term.length);
       mark.dataset.idx = String(idx);
-      if (idx === matchIdx) mark.style.background = 'var(--accent)';
+      if (idx === matchIdx) { mark.style.background = 'var(--accent)'; mark.style.color = '#fff'; }
       frag.appendChild(mark);
       found += 1; idx += 1; pos = i + term.length;
       if (found > 2000) break;
@@ -192,26 +206,28 @@ async function renderText(head, body, st, vpath) {
   wrapBtn.addEventListener('click', () => {
     const off = textWrap.classList.toggle('off');
     wrapBtn.textContent = `ตัดบรรทัด: ${off ? 'ปิด' : 'เปิด'}`;
+    wrapBtn.setAttribute('aria-pressed', String(!off));
   });
 }
 
 function renderOther(body, st, kind) {
+  body.classList.add('pv-body-details');
+  const wrap = document.createElement('div');
+  wrap.className = 'pv-details-card';
+  const note = document.createElement('p');
+  note.className = 'pv-details-note';
+  note.textContent = 'ยังไม่มีตัวดูตัวอย่างสำหรับไฟล์ชนิดนี้ — รองรับรูปภาพ · PDF · ข้อความ · Markdown · วิดีโอ/เสียง · รายการ ZIP';
   const dl = document.createElement('dl');
   dl.className = 'pv-details';
   const rows = [
     ['ชื่อ', st.name], ['ประเภท', kind], ['ขนาด', fmtBytes(st.size)],
     ['แก้ไขล่าสุด', fmtTime(st.modified)], ['path', st.path], ['version', String(st.version ?? 1)],
   ];
-  const note = document.createElement('p');
-  note.style.cssText = 'grid-column:1/-1;color:var(--muted);font-size:.82rem;margin:0 0 8px;';
-  note.textContent = 'ยังไม่มีตัวดูตัวอย่างสำหรับไฟล์ชนิดนี้ (Phase 1 ดูได้เฉพาะรูปภาพ / PDF / ข้อความ)';
   for (const [k, v] of rows) {
     const dt = document.createElement('dt'); dt.textContent = k;
     const dd = document.createElement('dd'); dd.textContent = v;
     dl.append(dt, dd);
   }
-  const wrap = document.createElement('div');
-  wrap.className = 'pv-details';
   wrap.append(note, dl);
   body.replaceChildren(wrap);
 }
@@ -275,12 +291,13 @@ function mdToHtml(src) {
   return out.join('\n');
 }
 
-async function renderMarkdown(head, body, st, vpath) {
-  openInEditor(head, vpath);
+async function renderMarkdown(head, tools, body, st, vpath) {
+  body.classList.add('pv-body-md');
+  openInEditor(tools, vpath);
   const wrapBtn = document.createElement('button');
-  wrapBtn.type = 'button'; wrapBtn.className = 'btn btn-ghost'; wrapBtn.textContent = 'แสดง: เรนเดอร์';
+  wrapBtn.type = 'button'; wrapBtn.className = 'btn btn-ghost pv-mode-btn'; wrapBtn.textContent = 'แสดง: เรนเดอร์';
   const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'raw HTML ถูกปิด · รูปภาพไม่โหลด (placeholder)';
-  head.append(note, wrapBtn);
+  tools.append(note, wrapBtn);
 
   const rendered = document.createElement('div');
   rendered.className = 'pv-md';
@@ -307,22 +324,23 @@ async function renderMarkdown(head, body, st, vpath) {
   });
 }
 
-function renderMedia(head, body, st, vpath, kind) {
+function renderMedia(head, tools, body, st, vpath, kind) {
+  body.classList.add('pv-body-media', kind === 'audio' ? 'pv-body-audio' : 'pv-body-video');
   const note = document.createElement('span'); note.className = 'chip'; note.textContent = `${kind} — เล่นได้ถ้าเบราว์เซอร์รองรับ codec`;
-  head.appendChild(note);
+  tools.appendChild(note);
 
-  const wrap = document.createElement('div'); wrap.className = 'pv-media';
+  const wrap = document.createElement('div'); wrap.className = 'pv-media' + (kind === 'audio' ? ' pv-media-audio' : '');
   const media = document.createElement(kind);
   media.className = 'pv-player';
   media.preload = 'metadata';
   media.src = rawUrl(vpath);
   const ctrl = document.createElement('div'); ctrl.className = 'pv-ctrl';
-  const play = document.createElement('button'); play.type = 'button'; play.className = 'btn'; play.textContent = '▶ เล่น';
+  const play = document.createElement('button'); play.type = 'button'; play.className = 'btn pv-ctrl-btn'; play.textContent = '▶ เล่น';
   play.setAttribute('aria-label', 'เล่น/หยุด');
   const seek = document.createElement('input'); seek.type = 'range'; seek.className = 'slider pv-seek'; seek.min = '0'; seek.max = '100'; seek.step = '0.1'; seek.value = '0';
   seek.setAttribute('aria-label', 'ตำแหน่ง');
   const timeEl = document.createElement('span'); timeEl.className = 'pv-time'; timeEl.textContent = '0:00 / 0:00';
-  const mute = document.createElement('button'); mute.type = 'button'; mute.className = 'btn'; mute.textContent = '🔊'; mute.setAttribute('aria-label', 'ปิด/เปิดเสียง');
+  const mute = document.createElement('button'); mute.type = 'button'; mute.className = 'btn pv-ctrl-btn'; mute.textContent = '🔊'; mute.setAttribute('aria-label', 'ปิด/เปิดเสียง');
   ctrl.append(play, seek, timeEl, mute);
   const errBox = document.createElement('div'); errBox.className = 'pv-media-err'; errBox.hidden = true;
   wrap.append(media, ctrl, errBox);
@@ -347,9 +365,10 @@ function renderMedia(head, body, st, vpath, kind) {
   });
 }
 
-async function renderZipList(head, body, st, vpath) {
+async function renderZipList(head, tools, body, st, vpath) {
+  body.classList.add('pv-body-zip');
   const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'ZIP listing — metadata only (ไม่คลายไฟล์) · สูงสุด 1,000 entries';
-  head.appendChild(note);
+  tools.appendChild(note);
   const box = document.createElement('div'); box.className = 'pv-zip';
   box.textContent = 'กำลังอ่าน ZIP…';
   body.appendChild(box);

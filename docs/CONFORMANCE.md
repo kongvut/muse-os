@@ -329,6 +329,60 @@ unchanged.
   source guards and docs changed. The Vim status mode attribute is visual-only; monaco-vim
   document/ex-command behaviour is untouched. Terminal stays dark in both themes by design.
 
+## Visual design pass — Phase 3 (Files, Preview, System, Settings)
+
+Visual-only polish of the four remaining apps; behaviour, routes, endpoints, settings keys,
+registry ids, wallpaper presets and layout schema are unchanged. No new dependencies, assets
+or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
+
+- **Files**: toolbar is grouped into a nav pill (back/up/recent/trash + Trash badge),
+  breadcrumbs (long crumbs ellipsize/scroll), an icon search field, a utility group
+  (sort/view) and an action group (new folder/new file/upload) with shell hover/active/focus
+  states; grid cards use 68 px framed tiles (real images get framed photo thumbs), single-line
+  ellipsized labels with title tooltip, accent selection tint/border and a drop target; list
+  rows align name / size (right, tabular) / modified (tabular) / type with a sticky header,
+  38 px rhythm, hover and accent selection; status/scope bars use surface tokens + tabular
+  numerals; uploads panel and ZIP progress bar restyled; empty states are dashed cards;
+  mobile toolbar wraps into two rows with 34 px buttons and Files body stays ≥ 75% of the
+  844 px viewport (measured 648/844 = 76.8%), with no horizontal overflow.
+- **Preview**: header restructured into title + dot-separated meta chips + wrapping tool
+  group with a primary accent download button; image stage uses a soft CSS checkerboard with
+  a rounded frame and segmented zoom pill (`−`, readout, `+`, fit-icon, `100%`); PDF sits in
+  a bordered rounded frame with a caption bar; text is a bordered mono panel with shell find
+  input, active-tint wrap toggle (`aria-pressed`) and white-on-accent active match; Markdown
+  typography covers h1–h6, paragraphs, lists, nested-list margins, blockquotes, inline/fenced
+  code, hr, links via a `--link` token (AA in both themes), `.md-img-ph` placeholder, plus
+  defensive table/definition styling; media card wraps player + shell control bar + dashed
+  codec-error panel; ZIP list is a mono table with aligned name/size/date, zebra/hover and
+  info bar; unsupported types use a tidy card + definition list.
+- **System**: card typography/rhythm (uppercase labels, tabular big numbers, sub-label
+  hierarchy, source/capture footer), tinted sparkline containers, per-core mini bars, rounded
+  meter tracks/fills (70/90 thresholds unchanged), storage rows with mono tabular values,
+  breakdown legend as aligned columns (dot, label, file count, mono bytes, right-aligned
+  percent), zebra/hover largest-files table; cards stack 1-column below 480 px with no
+  horizontal overflow.
+- **Settings**: section headings with accent marker and divider spacing; rows stack
+  label-over-control on mobile; shell-consistent seg/switch/slider/input/reset styling with
+  focus rings and disabled states; swatches + mono hex input; wallpaper picker as a 3-column
+  grid (aspect-ratio thumbs, upload tile, delete-badge hover/focus); storage panel shares the
+  System legend/bar/largest-files styling; audit viewer has a sticky toolbar, scrollable mono
+  list with hover, explicit `ok`/`rejected` text labels plus a left danger rule for rejected
+  rows (not colour alone); registry cards in a responsive 2-column grid with code tags; About
+  block card; native select options use theme colours.
+- **Contrast (measured live in the running app, colours composited over actual backgrounds;
+  light / dark)**: `--text` on surface 14.03 / 12.78, on surface-2 12.22 / 11.73; `--muted`
+  on surface 5.93 / 6.59, on surface-2 5.17 / 6.05; Files selected row text 11.58 / 11.43 and
+  muted columns 4.90 / 5.89; Files status muted 5.17 / 6.05, scope 5.93 / 6.59; Markdown body
+  14.03 / 12.78, links 6.37 / 4.87, inline code 11.87 / 11.03, blockquote 5.64 / 5.65; text
+  panel 14.03 / 12.78; find placeholder 5.17 / 6.05; preview download (white on accent) 4.62
+  / 4.62; settings hints 5.93 / 6.59; storage note/audit note/about 5.17 / 6.05; audit
+  rejected result 5.33 / 6.98; registry code 5.93 / 6.59; system card labels 5.17 / 6.05,
+  big numbers 12.22 / 11.73, breakdown values/percentages 5.17 / 6.05. The `--link` token
+  mixes 70% accent with theme text (raw `--accent` as body text would be 4.32 / 3.35).
+- **Disclosures**: visual-only; the Markdown renderer was not extended — the table/nested-list
+  CSS is defensive styling, not a renderer feature. Grid thumbs/glyph tiles, image checkerboard
+  and all styling are CSS-only; `fileIcon()` is unchanged from the icon rework.
+
 ## Verification split (BUILD §9.4)
 
 - **Harness-verified** (`node tests/acceptance.mjs`, **198/198**): everything from Phases 1–3
@@ -431,7 +485,28 @@ unchanged.
     30 px, document width 390; reduced-motion emulation gives 0 s transitions on tabs/chips/
     windows; tab focus ring solid 2 px accent offset -2 px; zero console errors/warnings on
     a clean load; mobile terminal/editor screenshots captured in both themes.
+- **Phase 3 visual pass verified in the browser** (headless Chromium, desktop 1280×800 +
+  mobile 390×844, light + dark toggled through Settings): screenshots reviewed for Files
+  grid/list/Trash (light + dark), Preview image/PDF/Markdown/text/ZIP/details (light; dark for
+  image/Markdown/text/ZIP/details), System top cards + storage breakdown (light + dark),
+  Settings appearance/editor+terminal/storage/audit/registry+About (light) and appearance/
+  audit (dark), plus mobile Files/System/Settings in both themes. Measured: Files body
+  648/844 = 76.8% of the mobile viewport; 390 px doc scrollWidth 390/390 and per-element
+  overflow sweeps clean in Files (2-row wrapped toolbar, 34 px nav buttons, cards 119 px),
+  System (cards stack to 1 column <480 px, legend 1 column, scrollWidth 380 = clientWidth),
+  Settings (set scrollWidth 380 = clientWidth, rows column, switches 46×28, segmented buttons
+  50×36, wallpaper thumbs 113×71 in a 3-column grid) and Preview Markdown/text (390 px:
+  header wraps, content widths 380/380 and 368/368, no doc overflow); Preview header tools
+  wrap and keep the accent download button; wrap-off makes the long line scroll inside
+  `.pv-text` (pre 1633 > client 692) while document width stays 1280; Markdown find marks use
+  white-on-accent active state; zero console errors/warnings on a clean load; focus-visible
+  rings verified on crumb, list header button, Files body, arrow-selected row, wrap button,
+  zoom button, download link, swatch, wallpaper thumb, seg button, switch, audit refresh
+  button and inputs/selects (accent border + 3 px ring after the 0.15 s transition);
+  reduced-motion emulation gives 0 s transitions on rows/swatches/thumbs/meter fills; audit
+  rejected row shows danger result text + 3 px inset rule with the toolbar `position: sticky`.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
   a real display), playback with real media files and a browser with codecs, large ZIP export
-  (hundreds of MB) over the LAN, multi-hour sessions.
+  (hundreds of MB) over the LAN, multi-hour sessions, and the Phase 3 Files/Preview/System/
+  Settings visuals on a real display/touch device.

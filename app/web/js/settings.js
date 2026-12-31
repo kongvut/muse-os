@@ -77,7 +77,7 @@ function render(root, ctx) {
     b.addEventListener('click', () => ctx.updateSettings({ accentColor: hex }));
     accentWrap.appendChild(b);
   }
-  const hexInput = document.createElement('input'); hexInput.className = 'input'; hexInput.style.width = '96px'; hexInput.value = s.accentColor; hexInput.placeholder = '#006BFF'; hexInput.setAttribute('aria-label', 'สีหลัก (hex)');
+  const hexInput = document.createElement('input'); hexInput.className = 'input accent-hex'; hexInput.value = s.accentColor; hexInput.placeholder = '#006BFF'; hexInput.setAttribute('aria-label', 'สีหลัก (hex)');
   hexInput.addEventListener('change', () => {
     const v = hexInput.value.trim();
     if (!/^#[0-9a-fA-F]{6}$/.test(v)) { toast('สีต้องเป็นรูปแบบ #RRGGBB', { err: true }); hexInput.value = s.accentColor; return; }
@@ -146,7 +146,7 @@ function render(root, ctx) {
   root.appendChild(row('วอลเปเปอร์', 'bundled presets (svg) + รูปที่อัปโหลดเอง (≤ 8 MiB)', wpWrap));
 
   // font size
-  const fsWrap = document.createElement('div'); fsWrap.style.cssText = 'display:flex;align-items:center;gap:8px;';
+  const fsWrap = document.createElement('div'); fsWrap.className = 'set-range';
   const fsVal = document.createElement('span'); fsVal.className = 'chip'; fsVal.textContent = `${Math.round(s.fontSizeScale * 100)}%`;
   const range = document.createElement('input'); range.type = 'range'; range.className = 'slider'; range.min = '0.85'; range.max = '1.3'; range.step = '0.05'; range.value = String(s.fontSizeScale);
   range.setAttribute('aria-label', 'ขนาดตัวอักษร');
@@ -180,7 +180,7 @@ function render(root, ctx) {
 
   // ---- Terminal ----
   const hTerm = document.createElement('h3'); hTerm.textContent = 'เทอร์มินัล'; root.appendChild(hTerm);
-  const tWrap = document.createElement('div'); tWrap.style.cssText = 'display:flex;align-items:center;gap:8px;';
+  const tWrap = document.createElement('div'); tWrap.className = 'set-range';
   const tVal = document.createElement('span'); tVal.className = 'chip'; tVal.textContent = `${s.terminalFontSize}px`;
   const tRange = document.createElement('input'); tRange.type = 'range'; tRange.className = 'slider'; tRange.min = '10'; tRange.max = '24'; tRange.step = '1'; tRange.value = String(s.terminalFontSize);
   tRange.setAttribute('aria-label', 'ขนาดตัวอักษรเทอร์มินัล');
@@ -233,7 +233,7 @@ function render(root, ctx) {
   const h2 = document.createElement('h3'); h2.textContent = 'เกี่ยวกับ';
   root.appendChild(h2);
   const about = document.createElement('div');
-  about.style.cssText = 'font-size:.8rem;line-height:1.6;color:var(--muted);';
+  about.className = 'set-about';
   const lines = [
     `${cfg.osName} · v${cfg.version} · build guide/spec 1.0.0`,
     `assistant: ${cfg.assistantName} · owner: ${cfg.userDisplayName}`,
@@ -248,7 +248,7 @@ function render(root, ctx) {
     'platform limits: host:/ ไม่มี · 1 path = 1 tab ใน Editor · ZIP stored (ไม่บีบอัด) · Markdown ไม่โหลดรูปภาพ',
     'layout restore: เปิด (Files/Terminal/Editor — คืนเฉพาะข้อมูลที่บันทึกแล้ว ไม่คืนฉบับร่างเป็นไฟล์บันทึก)',
   ];
-  for (const ln of lines) { const p = document.createElement('p'); p.style.margin = '0 0 4px'; p.textContent = ln; about.appendChild(p); }
+  for (const ln of lines) { const p = document.createElement('p'); p.textContent = ln; about.appendChild(p); }
   root.appendChild(about);
   if (fpath) { const el = nodeAtPath(root, fpath); if (el && typeof el.focus === 'function') el.focus({ preventScroll: true }); }
 }
@@ -276,7 +276,7 @@ async function fillStorage(box, ctx) {
     const legend = BK_ORDER.map((k) => {
       const c = cats.get(k) || { bytes: 0, files: 0 };
       const p = total ? (c.bytes / total) * 100 : 0;
-      return `<div class="bk-item"><span class="bk-dot" style="background:${BK_COLORS[k]}"></span><span class="bk-name">${BK_LABELS[k]}</span><span class="bk-val">${fmtBytes(c.bytes)} · ${c.files} ไฟล์ · ${c.bytes > 0 && p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`}</span></div>`;
+      return `<div class="bk-item"><span class="bk-dot" style="background:${BK_COLORS[k]}"></span><span class="bk-name">${BK_LABELS[k]}</span><span class="bk-count">${c.files} ไฟล์</span><span class="bk-val">${fmtBytes(c.bytes)}</span><span class="bk-pct">${c.bytes > 0 && p < 0.1 ? '<0.1%' : `${p.toFixed(1)}%`}</span></div>`;
     }).join('');
     const largest = (bd.largest || []).map((f) => `<div class="bk-file"><span class="bk-fname">${esc(f.name)}</span><span class="muted">${esc(f.path)}</span><span class="bk-fsize">${fmtBytes(f.size)}</span></div>`).join('');
     box.innerHTML = `
@@ -326,11 +326,14 @@ async function fillAudit(box) {
     if (!entries.length) { list.textContent = 'ยังไม่มีรายการ'; return; }
     for (const e of entries.slice().reverse()) {
       const r = document.createElement('div');
-      r.className = 'aud-row' + (e.result === 'ok' ? '' : ' rej');
+      r.className = 'aud-row ' + (e.result === 'ok' ? 'ok' : 'rej');
       const t = document.createElement('span'); t.className = 'aud-time'; t.textContent = ftime(e.ts);
       const a = document.createElement('span'); a.className = 'aud-act'; a.textContent = e.action;
       const tg = document.createElement('span'); tg.className = 'aud-target'; tg.textContent = e.target || '';
-      const rs = document.createElement('span'); rs.className = 'aud-res'; rs.textContent = e.result + (e.note ? ` · ${e.note}` : '');
+      const rs = document.createElement('span'); rs.className = 'aud-res';
+      const rb = document.createElement('strong'); rb.className = 'aud-result'; rb.textContent = e.result;
+      rs.appendChild(rb);
+      if (e.note) { const nt = document.createElement('span'); nt.className = 'aud-note'; nt.textContent = `· ${e.note}`; rs.appendChild(nt); }
       r.append(t, a, tg, rs);
       list.appendChild(r);
     }

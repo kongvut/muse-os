@@ -20,7 +20,7 @@ export function openSystemWindow() {
   root.className = 'sys';
   root.innerHTML = `
     <div class="sys-head">
-      <div><strong>System</strong><span class="sys-src" data-el="src"></span></div>
+      <div class="sys-head-title"><strong>System</strong><span class="sys-src" data-el="src"></span></div>
       <div class="sys-head-actions">
         <span class="chip" data-el="updated">—</span>
         <button type="button" class="btn" data-el="refresh">รีเฟรช</button>
@@ -73,7 +73,7 @@ function buildCards(root) {
       <h4>CPU</h4>
       <div class="sys-big" data-el="cpu-big">—</div>
       ${meter(0, 'CPU utilisation')}
-      <div data-el="cpu-spark"></div>
+      <div class="spark-box" data-el="cpu-spark"></div>
       <div class="sys-sub" data-el="cpu-sub"></div>
       <div class="sys-cores" data-el="cpu-cores"></div>
     </section>
@@ -81,7 +81,7 @@ function buildCards(root) {
       <h4>Memory</h4>
       <div class="sys-big" data-el="mem-big">—</div>
       ${meter(0, 'Memory used')}
-      <div data-el="mem-spark"></div>
+      <div class="spark-box" data-el="mem-spark"></div>
       <div class="sys-sub" data-el="mem-sub"></div>
     </section>
     <section class="sys-card" data-card="uptime">
@@ -200,7 +200,7 @@ function renderBreakdown(root) {
     const c = cats.get(k) || { bytes: 0, files: 0 };
     const pct = total ? (c.bytes / total) * 100 : 0;
     const pctTxt = c.bytes > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
-    return `<div class="bk-item"><span class="bk-dot" style="background:${COLORS[k]}"></span><span class="bk-name">${LABELS[k]}</span><span class="bk-val">${fmtBytes(c.bytes)} · ${c.files} ไฟล์ · ${pctTxt}</span></div>`;
+    return `<div class="bk-item"><span class="bk-dot" style="background:${COLORS[k]}"></span><span class="bk-name">${LABELS[k]}</span><span class="bk-count">${c.files} ไฟล์</span><span class="bk-val">${fmtBytes(c.bytes)}</span><span class="bk-pct">${pctTxt}</span></div>`;
   }).join('');
   const largest = (bd.largest || []).slice(0, 5).map((f) => `<div class="bk-file"><span class="bk-fname">${escapeHtml(f.name)}</span><span class="muted">${escapeHtml(f.path)}</span><span class="bk-fsize">${fmtBytes(f.size)}</span></div>`).join('');
   host.innerHTML = `

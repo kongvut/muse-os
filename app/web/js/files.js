@@ -36,26 +36,37 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   root.className = 'files';
   root.innerHTML = `
     <div class="files-bar">
-      <button class="btn btn-ghost btn-icon" data-act="back" title="ย้อนกลับ" aria-label="ย้อนกลับ">${svgGlyph.back}</button>
-      <button class="btn btn-ghost btn-icon" data-act="up" title="ขึ้นหนึ่งระดับ" aria-label="ขึ้นหนึ่งระดับ">${svgGlyph.up}</button>
-      <button class="btn btn-ghost btn-icon" data-act="recent" title="Recent — ไฟล์ล่าสุด" aria-label="Recent — ไฟล์ล่าสุด"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
-      <button class="btn btn-ghost btn-icon trash-btn" data-act="trash" title="Trash" aria-label="Trash"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span class="trash-badge hidden" data-el="trashbadge"></span></button>
-      <button class="btn btn-ghost" data-act="emptytrash" aria-label="ล้าง Trash" hidden>ล้าง Trash</button>
+      <div class="files-nav" role="group" aria-label="นำทาง">
+        <button type="button" class="btn btn-ghost btn-icon" data-act="back" title="ย้อนกลับ" aria-label="ย้อนกลับ">${svgGlyph.back}</button>
+        <button type="button" class="btn btn-ghost btn-icon" data-act="up" title="ขึ้นหนึ่งระดับ" aria-label="ขึ้นหนึ่งระดับ">${svgGlyph.up}</button>
+        <button type="button" class="btn btn-ghost btn-icon" data-act="recent" title="Recent — ไฟล์ล่าสุด" aria-label="Recent — ไฟล์ล่าสุด"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
+        <button type="button" class="btn btn-ghost btn-icon trash-btn" data-act="trash" title="Trash" aria-label="Trash"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span class="trash-badge hidden" data-el="trashbadge"></span></button>
+        <button type="button" class="btn btn-ghost" data-act="emptytrash" aria-label="ล้าง Trash" hidden>ล้าง Trash</button>
+      </div>
       <div class="crumbs" data-el="crumbs"></div>
-      <input class="input searchbox" data-el="search" type="search" placeholder="ค้นหา…" aria-label="ค้นหาไฟล์">
-      <button class="btn btn-ghost btn-icon" data-act="sort" title="เรียงลำดับ" aria-label="เรียงลำดับ">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M6 12h12M9 17h6"/></svg>
-      </button>
-      <button class="btn btn-ghost btn-icon" data-act="view" title="สลับมุมมอง" aria-label="สลับมุมมอง">${svgGlyph.grid}</button>
-      <button class="btn btn-ghost btn-icon" data-act="newfolder" title="โฟลเดอร์ใหม่" aria-label="โฟลเดอร์ใหม่">${svgGlyph.newfolder}</button>
-      <button class="btn btn-ghost btn-icon" data-act="newfile" title="ไฟล์ใหม่" aria-label="ไฟล์ใหม่">${svgGlyph.newfile}</button>
-      <button class="btn btn-ghost btn-icon" data-act="upload" title="อัปโหลดไฟล์" aria-label="อัปโหลดไฟล์">${svgGlyph.upload}</button>
+      <div class="files-tools">
+        <label class="searchbox-wrap">
+          <span class="search-ico" aria-hidden="true">${svgGlyph.search}</span>
+          <input class="input searchbox" data-el="search" type="search" placeholder="ค้นหา…" aria-label="ค้นหาไฟล์">
+        </label>
+        <div class="files-group" role="group" aria-label="การแสดงผล">
+          <button type="button" class="btn btn-ghost btn-icon" data-act="sort" title="เรียงลำดับ" aria-label="เรียงลำดับ">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M6 12h12M9 17h6"/></svg>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon" data-act="view" title="สลับมุมมอง" aria-label="สลับมุมมอง">${svgGlyph.grid}</button>
+        </div>
+        <div class="files-group files-group-primary" role="group" aria-label="จัดการไฟล์">
+          <button type="button" class="btn btn-ghost btn-icon" data-act="newfolder" title="โฟลเดอร์ใหม่" aria-label="โฟลเดอร์ใหม่">${svgGlyph.newfolder}</button>
+          <button type="button" class="btn btn-ghost btn-icon" data-act="newfile" title="ไฟล์ใหม่" aria-label="ไฟล์ใหม่">${svgGlyph.newfile}</button>
+          <button type="button" class="btn btn-ghost btn-icon" data-act="upload" title="อัปโหลดไฟล์" aria-label="อัปโหลดไฟล์">${svgGlyph.upload}</button>
+        </div>
+      </div>
       <input data-el="fileinput" type="file" multiple hidden>
     </div>
     <div class="files-sub" data-el="sub">
-      <span data-el="scope">Workspace</span>
-      <span class="chip" data-el="recChip" role="button" tabindex="0" hidden>รวมโฟลเดอร์ย่อย: ปิด</span>
-      <span style="margin-left:auto" data-el="selinfo"></span>
+      <span class="files-scope" data-el="scope">Workspace</span>
+      <span class="chip files-rec" data-el="recChip" role="button" tabindex="0" hidden>รวมโฟลเดอร์ย่อย: ปิด</span>
+      <span class="files-selinfo" data-el="selinfo"></span>
     </div>
     <div class="files-body" data-el="body" tabindex="0" role="grid" aria-label="รายการไฟล์"></div>
     <div class="files-status">
@@ -167,7 +178,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
       const { usedBytes, quotaBytes } = s.storage;
       const pct = quotaBytes ? Math.round((usedBytes / quotaBytes) * 1000) / 10 : 0;
       elQuota.textContent = `ใช้ ${fmtBytes(usedBytes)} / ${fmtBytes(quotaBytes)} (${pct}%)`;
-      elQuota.style.color = pct >= 90 ? '#D64545' : '';
+      elQuota.style.color = pct >= 90 ? 'var(--danger)' : '';
       if (s.trash) setTrashBadge(s.trash.files || 0, s.trash.bytes || 0);
     } catch { elQuota.textContent = ''; }
   }
@@ -268,11 +279,12 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     thumb.className = 'thumb';
     const kind = e.type === 'folder' ? 'folder' : kindOf(e.name);
     if (kind === 'image') {
+      thumb.classList.add('img-thumb');
       const img = document.createElement('img');
       img.loading = 'lazy';
       img.alt = '';
       img.src = rawUrl(e.path);
-      img.addEventListener('error', () => { thumb.replaceChildren(); thumb.innerHTML = fileIcon('file', 40); });
+      img.addEventListener('error', () => { thumb.classList.remove('img-thumb'); thumb.replaceChildren(); thumb.innerHTML = fileIcon('file', 40); });
       thumb.appendChild(img);
     } else {
       thumb.innerHTML = fileIcon(kind, 40);
@@ -280,6 +292,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     const nm = document.createElement('div');
     nm.className = 'fname';
     nm.textContent = e.name;
+    nm.title = e.name;
     card.append(thumb, nm);
     wireItem(card, e);
     return card;
@@ -292,7 +305,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     row.draggable = true;
     const kind = e.type === 'folder' ? 'folder' : kindOf(e.name);
     const cName = document.createElement('div'); cName.className = 'c-name';
-    cName.innerHTML = fileIcon(kind, 18);
+    cName.innerHTML = fileIcon(kind, 20);
     const span = document.createElement('span'); span.textContent = e.name;
     cName.appendChild(span);
     const cSize = document.createElement('div'); cSize.className = 'c-size'; cSize.textContent = e.type === 'folder' ? '—' : fmtBytes(e.size);
