@@ -11,8 +11,13 @@
 <body>
   <!-- Owner lock screen -->
   <div id="lock" class="lock hidden" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-art" aria-hidden="true">
+      <span class="lock-blob lock-blob-a"></span>
+      <span class="lock-blob lock-blob-b"></span>
+      <span class="lock-ring"></span>
+    </div>
     <div class="lock-card">
-      <div class="lock-orb" aria-hidden="true"></div>
+      <div class="lock-emblem" aria-hidden="true"><img src="/favicon.svg" alt="" width="68" height="68"></div>
       <h1 id="lock-title" class="lock-title">Muse OS</h1>
       <p class="lock-sub">หน้านี้เป็นของเจ้าของเครื่องเท่านั้น</p>
       <form id="lock-form" autocomplete="off">
@@ -51,7 +56,7 @@
 
     <div id="dock-wrap" class="dock-wrap">
       <button id="launcher-btn" class="dock-btn dock-launcher" aria-label="เปิด launcher" title="launcher">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" fill="currentColor"/><rect x="14" y="3" width="7" height="7" rx="2" fill="currentColor"/><rect x="3" y="14" width="7" height="7" rx="2" fill="currentColor"/><rect x="14" y="14" width="7" height="7" rx="2" fill="currentColor"/></svg>
       </button>
       <div id="dock" class="dock" role="toolbar" aria-label="Dock"></div>
     </div>

@@ -399,6 +399,24 @@ async function main() {
   check('editor frontend source wires Monaco to a same-origin Worker (source guard)', r.text.includes('getWorker(') && !r.text.includes('getWorkerUrl'));
   r = await req('GET', '/favicon.svg', { noCookie: true });
   check('favicon served (no /favicon.ico 404)', r.status === 200 && /image\/svg\+xml/.test(r.headers.get('content-type') || ''));
+  const wpBad = [];
+  for (const name of ['cream', 'dusk', 'forest', 'sunrise', 'mono']) {
+    const rr = await req('GET', `/assets/wallpapers/${name}.svg`, { noCookie: true });
+    if (rr.status !== 200 || !/image\/svg\+xml/.test(rr.headers.get('content-type') || '') || !/<svg[\s>]/.test(rr.text) || /https?:\/\/(?!www\.w3\.org\/)/.test(rr.text)) wpBad.push(name);
+  }
+  check('5 preset wallpapers served as local SVG (no external refs)', wpBad.length === 0, wpBad.join(', '));
+  const walkWeb = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    if (e.name === 'vendor') return [];
+    const p = path.join(d, e.name);
+    return e.isDirectory() ? walkWeb(p) : /\.(js|css|html|svg)$/.test(e.name) ? [p] : [];
+  });
+  const XML_NS = new Set(['http://www.w3.org/2000/svg', 'http://www.w3.org/1999/xlink']);
+  const externalUrls = (txt) => (txt.match(/https?:\/\/[^\s"'<>)]+/g) || []).map((u) => u.replace(/[,;]+$/, '')).filter((u) => !XML_NS.has(u));
+  const urlHits = [];
+  for (const f of walkWeb(path.join(ROOT, 'app', 'web'))) {
+    for (const u of externalUrls(readFileSync(f, 'utf8'))) urlHits.push(`${path.basename(f)}: ${u}`);
+  }
+  check('app/web source has no external http(s) URLs (vendor excluded)', urlHits.length === 0, urlHits.slice(0, 3).join('; '));
   r = await req('GET', '/js/terminal.js', { noCookie: true });
   check('terminal frontend module served', r.status === 200 && r.text.includes('openTerminalWindow'));
 

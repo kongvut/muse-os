@@ -1,5 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F3A63"/><stop offset="0.45" stop-color="#F08A4B"/><stop offset="0.75" stop-color="#FFD08A"/><stop offset="1" stop-color="#FFE9BE"/></linearGradient></defs>
-<rect width="1600" height="1000" fill="url(#g)"/>
-<circle cx="800" cy="640" r="150" fill="#FFF2C4" opacity="0.9"/>
-<circle cx="800" cy="640" r="320" fill="#FFC56E" opacity="0.3"/></svg>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#29345F"/><stop offset="0.24" stop-color="#544575"/><stop offset="0.46" stop-color="#B86867"/><stop offset="0.64" stop-color="#F2955F"/><stop offset="0.8" stop-color="#FFC783"/><stop offset="1" stop-color="#FFE9C0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.64" r="0.42">
+      <stop offset="0" stop-color="#FFE7A8" stop-opacity="0.65"/><stop offset="1" stop-color="#FFE7A8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="0.5" cy="0.5" r="0.8">
+      <stop offset="0.58" stop-color="#1B1438" stop-opacity="0"/><stop offset="1" stop-color="#1B1438" stop-opacity="0.38"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <rect width="1600" height="1000" fill="url(#glow)"/>
+  <path d="M0 400C320 360 600 430 860 400" fill="none" stroke="#FFD9A0" stroke-width="2" opacity="0.12"/>
+  <circle cx="800" cy="640" r="320" fill="none" stroke="#FFE8AD" stroke-width="1.5" opacity="0.22"/>
+  <circle cx="800" cy="640" r="230" fill="none" stroke="#FFE8AD" stroke-width="2" opacity="0.35"/>
+  <circle cx="800" cy="640" r="158" fill="#FFF3C8"/>
+  <path d="M0 720C260 660 520 690 780 720 1060 752 1340 660 1600 640V1000H0Z" fill="#8C4F6E" opacity="0.42"/>
+  <path d="M0 790C300 730 580 800 880 810 1160 820 1400 760 1600 730V1000H0Z" fill="#5B3560" opacity="0.55"/>
+  <path d="M0 870C320 820 620 880 920 886 1220 892 1450 850 1600 830V1000H0Z" fill="#34234A" opacity="0.85"/>
+  <path d="M0 950C340 920 640 960 980 958 1260 956 1460 930 1600 916V1000H0Z" fill="#241939"/>
+  <rect width="1600" height="1000" fill="url(#vig)"/>
+</svg>

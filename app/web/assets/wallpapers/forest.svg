@@ -1,6 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DCEBD6"/><stop offset="0.5" stop-color="#9CC49A"/><stop offset="1" stop-color="#3F6B4A"/></linearGradient></defs>
-<rect width="1600" height="1000" fill="url(#g)"/>
-<path d="M0 700 Q400 560 800 680 T1600 640 V1000 H0Z" fill="#35604A" opacity="0.55"/>
-<path d="M0 820 Q500 700 900 800 T1600 780 V1000 H0Z" fill="#24473A" opacity="0.6"/>
-<circle cx="1250" cy="180" r="90" fill="#F6F0C4" opacity="0.7"/></svg>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#E9F2E0"/><stop offset="0.32" stop-color="#C3DDB7"/><stop offset="0.62" stop-color="#84B08C"/><stop offset="0.84" stop-color="#4F7F62"/><stop offset="1" stop-color="#2E5544"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.72" cy="0.18" r="0.4">
+      <stop offset="0" stop-color="#FBF4CC" stop-opacity="0.62"/><stop offset="1" stop-color="#FBF4CC" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="0.5" cy="0.45" r="0.8">
+      <stop offset="0.62" stop-color="#0E2A20" stop-opacity="0"/><stop offset="1" stop-color="#0E2A20" stop-opacity="0.34"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <rect width="1600" height="1000" fill="url(#sun)"/>
+  <circle cx="1170" cy="200" r="86" fill="#FFF7D6" opacity="0.7"/>
+  <circle cx="1170" cy="200" r="150" fill="none" stroke="#FFF7D6" stroke-width="2" opacity="0.22"/>
+  <path d="M0 640C280 560 540 610 820 660 1080 706 1350 620 1600 574V1000H0Z" fill="#6E9B7E" opacity="0.55"/>
+  <path d="M0 640C280 560 540 610 820 660 1080 706 1350 620 1600 574" fill="none" stroke="#EEF7E7" stroke-width="2" opacity="0.22"/>
+  <path d="M0 730C300 660 620 720 900 760 1180 800 1400 730 1600 690V1000H0Z" fill="#4C7A60" opacity="0.72"/>
+  <ellipse cx="640" cy="700" rx="520" ry="46" fill="#FFFFFF" opacity="0.12"/>
+  <ellipse cx="1180" cy="640" rx="420" ry="34" fill="#FFFFFF" opacity="0.1"/>
+  <path d="M0 830C280 780 560 820 860 850 1140 878 1400 830 1600 800V1000H0Z" fill="#335E4A" opacity="0.9"/>
+  <path d="M0 920C300 880 600 930 940 940 1240 950 1450 910 1600 896V1000H0Z" fill="#1F3D31"/>
+  <rect width="1600" height="1000" fill="url(#vig)"/>
+</svg>

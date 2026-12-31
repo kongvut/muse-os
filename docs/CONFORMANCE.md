@@ -28,7 +28,7 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   193-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   195-check harness: launch temp instance, exercise actions + security
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -213,9 +213,66 @@ Fixes and small own improvements, each re-verified in the browser afterwards:
 - **Cleanups**: context-menu Escape listener is removed when the menu closes (was leaked per
   open); dead `|| true` condition removed from Files drag-drop.
 
+## Visual design pass (Phase 1 shell)
+
+Standalone visual pass over the desktop shell; no server actions, CSP, owner gate, terminal,
+layout schema or app registry ids changed, and no runtime dependencies were added.
+
+- **App icons + favicon**: all six registry icons redrawn as original soft-clay object
+  cutouts (no tile/frame/mask): folder, prompt chevron + underscore, pencil, eye, gauge, gear.
+  Two-tone clay fills with top-left highlights, bottom-right shade bands and a CSS
+  drop-shadow contour (`.di-art`); the blue "M" emblem + peach dot replaces the old tiled
+  favicon (transparent background) and is reused on the lock screen. `fileIcon()` glyphs
+  (folder / image / pdf / text / file) were redrawn as local SVGs — the PDF glyph no longer
+  uses an SVG `<text>` font dependency.
+- **Wallpapers**: `cream`, `dusk`, `forest`, `sunrise`, `mono` regenerated under the same
+  filenames and preset names (settings validation/migration untouched) with layered
+  gradients, soft curve/ring geometry and a gentle vignette. `cream` (default) keeps the warm
+  cream + peach + Muse-blue look and carries a small emblem + shape-drawn "Muse OS" wordmark.
+- **Shell**: desktop icon hover plate + rounded label chip (88% `--surface` behind `--text`,
+  no text-shadow hack), focus ring inside the icon tile so it never clips at the viewport
+  edge; dock 48 px targets with hover, grey running dot vs 14×3 accent focused pill, accent
+  launcher button; launcher panel 3-column grid (6 apps = 2 tidy rows), 44 px search, focus
+  rings; status summary 92% surface pill with hairline dividers, tabular numerals, pill
+  meters and 30 px quick buttons; window chrome keeps the 38 px titlebar height (Files body
+  height/ratio unchanged), 30 px controls, layered light/dark shadows, 36 px controls on
+  phones; toasts, dialogs and menus restyled within the existing palette and radius tokens
+  (win 14 / dock 16 / panel 10 / btn 8 / chip 7).
+- **Lock screen**: Muse emblem on a soft clay plate, 1.75 rem title, filled input (46 px) and
+  accent button (46 px), `--danger` error styling, CSS-only blob/ring backdrop in both
+  themes. Form ids/names and `autocomplete="current-password"` unchanged.
+- **Small fixes/decisions**: light `--muted` darkened `#7C705F → #695E4E` so secondary text
+  reaches AA on every surface (token-level; secondary text in all apps gets slightly darker,
+  no layout change); `.btn.btn-accent:hover` keeps the accent background (was overridden by
+  `.btn:hover`, turning primary buttons brown on hover in dialogs/lock); mobile status
+  summary sits 80 px from the bottom (6 px gap above the dock). Shared `.btn/.input/.chip`
+  primitives were otherwise left untouched; window chrome changes apply to all app frames.
+
+### Contrast (measured in the running app)
+
+Toggled through Settings → theme (not `data-theme`), sampled computed colors after the 850 ms
+transition from the real elements (`canvas`-resolved color-mix), compositing translucent
+surfaces over worst-case `#000`/`#fff` wallpaper pixels:
+
+| Pair | Light | Dark |
+|---|---|---|
+| `--text` / `--surface` (window title, body) | 14.03 | 12.78 |
+| `--text` / `--surface-2` (titlebar, launcher hover) | 12.22 | 11.73 |
+| `--muted` / `--surface` | 5.93 | 6.59 |
+| `--muted` / `--surface-2` | 5.17 | 6.05 |
+| `--muted` / `--surface-3` | 4.63 | 5.37 |
+| `#fff` / `--accent` #006BFF (primary button) | 4.62 | 4.62 |
+| `--danger` / `--surface` (lock error) | 6.12 | 7.60 |
+| desktop label text / 88% surface chip (worst case) | 10.62 | 8.73 |
+| status-summary muted text / 92% surface (worst case) | 4.98 | 5.20 |
+
+All ≥ 4.5:1 (AA). Desktop labels use the chip backdrop, so legibility no longer depends on
+the wallpaper pixel underneath; the ratios above are worst-case composites, not per-wallpaper
+samples.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **193/193**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **195/195**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -225,8 +282,11 @@ Fixes and small own improvements, each re-verified in the browser afterwards:
   video/mp4 served inline with nosniff, ZIP export (application/zip, PK header, exact
   Content-Length, round-trip upload, listing names/sizes/method), ZIP listing on non-zip → 400,
   whole-workspace export excludes Trash, zip of `v:/.muse-trash` refused 400, terminal session
-  cap 409 + close frees a slot, terminal quota names Trash, favicon served, editor frontend
-  source guard for a same-origin Monaco Worker (execution is browser-verified below).
+  cap 409 + close frees a slot, terminal quota names Trash, favicon served, 5 preset
+  wallpapers served as local SVG (no external refs, failing filenames reported), app/web
+  source URL gate clean (vendor excluded, exact SVG/XLink xmlns allowlist; proven to fire on
+  a scratch CDN href while namespace-only markup stays clean), editor frontend source guard
+  for a same-origin Monaco Worker (execution is browser-verified below).
 - **Browser-verified** (headless Chromium, desktop, dark theme; all earlier steps re-passed):
   - Files: Delete key trashes selection → toast with **เลิกทำ** button restores it; Trash badge
     appears after refresh (1 · "1 รายการ · 24 B"); Trash view lists items with scope text and
@@ -262,6 +322,28 @@ Fixes and small own improvements, each re-verified in the browser afterwards:
   viewport without reload snaps a phone-opened Files window to 880×580 at 24,24; status summary
   reads `พื้นที่ 0.0%`; zero console errors/warnings (dark + light; only a Chromium verbose note
   about the lock form's missing username field remains).
+- **Visual design pass verified in the browser** (headless Chromium, 1280×800 + 390×844,
+  light + dark toggled through Settings): reviewed screenshots of desktop (light/dark), Files
+  grid (light/dark), dock, launcher (light/dark), lock screen (light/dark) and mobile
+  desktop/launcher/lock; icons read at 48 px desktop and 34 px dock on both wallpapers; dock
+  shows a grey running dot for unfocused Files vs an accent focused pill for Settings with
+  two windows open; Tab reaches the first desktop icon with a 2 px solid accent outline and
+  the terminal input still has no outline/box-shadow; reduced-motion emulation yields 0 s
+  transitions; 390 px: document scrollWidth 390/390, per-element overflow sweep clean
+  (intentional scrollers excluded), status summary gap 6 px above the dock, launcher tiles
+  103×104, phone window buttons 36×36, lock input/button 46 px; Files list body measures
+  432/580 px (74.5%) of its window — an A/B probe with the titlebar hairline removed gave the
+  same 432 px (the 1 px border sits inside the 38 px border-box, not in the body); zero
+  console errors/warnings. Extra checks after review: `dusk` + `forest` also captured in both
+  themes via the Settings preset buttons (label chips, status-summary pill and dock stay
+  legible on the dark wallpapers); System and the Preview empty state inspected in light
+  after the `--muted` change; Files list view (7 rows incl. header, 6 icons) renders the
+  redrawn glyphs aligned; dock with Files/Terminal/Preview/System all running shows folder,
+  gear, prompt, eye and gauge distinct at 34 px with running dots vs the focused accent pill;
+  launcher search `ไฟล์` leaves one visible tile in the 3-column grid; Tab focus on an icon
+  moved to x = 0 shows the solid 2 px accent ring fully inside the tile (`outline-offset:
+  -2px`).
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
-  Thai IME in Monaco, contrast comfort in both themes, playback with real media files and a
-  browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions.
+  Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
+  a real display), playback with real media files and a browser with codecs, large ZIP export
+  (hundreds of MB) over the LAN, multi-hour sessions.
