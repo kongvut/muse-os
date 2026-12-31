@@ -26,6 +26,7 @@ export const APPS = [
 const appById = (id) => APPS.find((a) => a.id === id);
 
 async function boot() {
+  try { const cached = localStorage.getItem('muse-theme'); if (cached === 'light' || cached === 'dark') document.documentElement.dataset.theme = cached; } catch { /* ignore */ }
   let owner = false;
   try { owner = (await api('/api/session')).owner; } catch { owner = false; }
   if (!owner) return showLock();
@@ -72,7 +73,10 @@ export { wallpaperUrl };
 
 function applySettings(s) {
   const html = document.documentElement;
-  html.dataset.theme = resolveTheme(s);
+  const resolved = resolveTheme(s);
+  // remember the resolved theme so the lock screen matches on the next visit
+  try { localStorage.setItem('muse-theme', resolved); } catch { /* ignore */ }
+  html.dataset.theme = resolved;
   html.style.setProperty('--accent', s.accentColor);
   html.style.setProperty('--fs', String(s.fontSizeScale));
   html.classList.toggle('no-anim', !s.windowAnimations);
@@ -178,6 +182,8 @@ function renderIcons() {
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    // keyboard activation (Enter/Space fire click with detail 0; pointer clicks are handled by pointerup above)
+    el.addEventListener('click', (ev) => { if (ev.detail === 0) app.open(); });
     el.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       openMenu([
@@ -329,7 +335,7 @@ function initChrome() {
   if (qSys) qSys.addEventListener('click', () => appById('system')?.open());
   const trChip = $('#ss-trash');
   if (trChip) {
-    const openTrash = () => { appById('system')?.open(); toast('Trash UI จะมาใน Phase 4 — ดูปริมาณได้ที่ System → Storage'); };
+    const openTrash = async () => { const m = await import('./files.js'); m.openTrashWindow(); };
     trChip.addEventListener('click', openTrash);
     trChip.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openTrash(); } });
   }

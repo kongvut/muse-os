@@ -82,7 +82,7 @@ export function openSessionWindow(session, opts = {}) {
     histIdx: null, queue: Promise.resolve(), closed: false,
   };
 
-  const win = openWindow({ appId: 'terminal', title: 'Terminal', width: opts.w || 720, height: opts.h || 420, minWidth: 300, minHeight: 200, singleton: false, content: root, x: opts.x, y: opts.y });
+  const win = openWindow({ appId: 'terminal', title: `Terminal — ${session.id}`, width: opts.w || 720, height: opts.h || 420, minWidth: 300, minHeight: 200, singleton: false, content: root, x: opts.x, y: opts.y });
   windows.set(st.id, { win, st });
 
   function scrollBottom() { scrollEl.scrollTop = scrollEl.scrollHeight; }
@@ -121,6 +121,7 @@ export function openSessionWindow(session, opts = {}) {
         if (out.clear) outEl.replaceChildren();
         if (out.output) appendBlock(out.output, out.err ? 'err' : '');
         if (out.prompt) setPrompt(out.prompt);
+        if (out.cwd) win.setTitle(`Terminal — ${st.id} · ${out.cwd}`);
         if (out.action) {
           // an action opens another window (Editor/Preview) — it takes focus; do not steal it back
           if (out.action.type === 'edit') {

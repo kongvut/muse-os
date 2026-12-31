@@ -148,6 +148,27 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 - **Desktop-only pointer gestures**: window drag/resize are pointer-based; touch long-press
   opens context menus, dialogs become bottom sheets on phones.
 
+## Polish pass (after the owner's first walkthrough)
+
+Fixes made after real use, each verified in the browser afterwards:
+
+- **Desktop icons**: keyboard Enter/Space now opens the app (activation was pointer-only
+  before); a global `[hidden] { display: none !important }` rule stops hidden toolbar
+  buttons (e.g. "ล้าง Trash") from showing outside the Trash view; the lock screen reuses the
+  last resolved theme from localStorage so it matches the saved theme before sign-in.
+- **Files**: empty-state wording per location (Workspace / Recent "ยังไม่มีไฟล์ล่าสุด" /
+  Trash "Trash ว่าง — ไม่มีไฟล์ที่ลบไว้"); the Recent item menu is read-only (open / preview /
+  download / copy path / details) and rename is blocked in Recent and Trash; the
+  status-summary Trash chip opens the Files Trash view (reusing an open Files window and
+  navigating it to Trash instead of stacking a new window).
+- **Preview**: text and Markdown previews gained an "เปิดในเอดิเตอร์" button; every Preview
+  header keeps the download button.
+- **Editor**: explicit empty-state hint when no tab is open ("ยังไม่ได้เปิดไฟล์ …"); tab close
+  button enlarged to 24 px for touch.
+- **Terminal**: window title is per session (`Terminal — t1 · v:/`) and follows `cd`.
+- **System / Settings**: largest-file rows and storage panels no longer overflow at 390 px
+  (ellipsis + overflow-wrap) — both now measure 390/390 scrollWidth at phone width.
+
 ## Verification split (BUILD §9.4)
 
 - **Harness-verified** (`node tests/acceptance.mjs`, **189/189**): everything from Phases 1–3
@@ -177,6 +198,10 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
   - Settings → About: 6 registry cards with manifest metadata (singleton/sizes/fileTypes) and
     the Phase 4 disclosure lines.
   - Zero console errors / uncaught rejections throughout.
+- **Polish pass verified in the browser** (see the section above): keyboard icon activation,
+  hidden-button rule, per-location empty states, read-only Recent menu, Trash chip navigation,
+  Preview open-in-editor, Editor empty hint, Terminal titles, 390 px overflow fixes — all with
+  zero console errors.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes, playback with real media files and a
   browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions.

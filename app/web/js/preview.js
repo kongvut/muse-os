@@ -97,7 +97,15 @@ function renderPdf(head, body, st, vpath) {
   body.appendChild(embed);
 }
 
+async function openInEditor(head, vpath) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = 'เปิดในเอดิเตอร์';
+  b.addEventListener('click', async () => { const m = await import('./editor.js'); m.openEditorFile(vpath); });
+  head.appendChild(b);
+}
+
 async function renderText(head, body, st, vpath) {
+  openInEditor(head, vpath);
   const wrapBtn = document.createElement('button'); wrapBtn.className = 'btn btn-ghost'; wrapBtn.textContent = 'ตัดบรรทัด: เปิด';
   const findInput = document.createElement('input'); findInput.className = 'input'; findInput.style.width = '150px'; findInput.placeholder = 'ค้นหาในไฟล์'; findInput.setAttribute('aria-label', 'ค้นหาในไฟล์');
   const findBtn = document.createElement('button'); findBtn.className = 'btn btn-ghost'; findBtn.textContent = 'ถัดไป';
@@ -248,6 +256,7 @@ function mdToHtml(src) {
 }
 
 async function renderMarkdown(head, body, st, vpath) {
+  openInEditor(head, vpath);
   const wrapBtn = document.createElement('button');
   wrapBtn.type = 'button'; wrapBtn.className = 'btn btn-ghost'; wrapBtn.textContent = 'แสดง: เรนเดอร์';
   const note = document.createElement('span'); note.className = 'chip'; note.textContent = 'raw HTML ถูกปิด · รูปภาพไม่โหลด (placeholder)';

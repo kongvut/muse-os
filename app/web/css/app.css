@@ -487,3 +487,18 @@ audio.pv-player { width: 100%; background: transparent; }
 .reg-head { display: flex; gap: 8px; align-items: baseline; font-size: .84rem; }
 .reg-head code { font-family: "Geist Mono", ui-monospace, monospace; font-size: .72rem; color: var(--muted); }
 .reg-meta { font-size: .72rem; color: var(--muted); margin-top: 2px; }
+
+
+/* ======================= polish pass: hidden attr, editor empty state, overflow guards ======================= */
+[hidden] { display: none !important; }
+.ed-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; pointer-events: none; }
+.ed-empty.hidden { display: none; }
+.ed-empty-box { max-width: 380px; text-align: center; color: var(--muted); font-size: .82rem; line-height: 1.6; display: flex; flex-direction: column; gap: 6px; }
+.ed-empty-box strong { color: var(--text); font-size: .95rem; }
+.ed-empty-box code { font-family: "Geist Mono", ui-monospace, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.ed-tab-x { width: 24px; height: 24px; font-size: 1.05rem; }
+.bk-file { min-width: 0; }
+.bk-fname { max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-file .muted { min-width: 0; }
+.sys, .sys-breakdown, .sys-card, .set, .set-storage { overflow-wrap: anywhere; }
+.sys-breakdown, .set-storage { min-width: 0; }

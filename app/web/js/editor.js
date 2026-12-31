@@ -33,7 +33,7 @@ const parentDir = (p) => { const i = p.lastIndexOf('/'); return i <= 3 ? 'v:/' :
 
 // ---------------- module state ----------------
 let win = null;
-let tabsEl; let bannerEl; let surfaceEl; let vimEl; let posEl; let infoEl; let errEl;
+let tabsEl; let bannerEl; let surfaceEl; let vimEl; let posEl; let infoEl; let errEl; let emptyEl;
 let editor = null;
 let monaco = null; let vimMod = null;
 let vimAdapter = null; let exRegistered = false;
@@ -120,6 +120,7 @@ function ensureWindow(opts = {}) {
     <div class="ed-tabs" role="tablist" aria-label="Open files"></div>
     <div class="ed-banner hidden" role="status"></div>
     <div class="ed-surface">
+      <div class="ed-empty"><div class="ed-empty-box"><strong>ยังไม่ได้เปิดไฟล์</strong><span>ดับเบิลคลิกไฟล์ข้อความในแอปไฟล์ (หรือพิมพ์ <code>edit &lt;file&gt;</code> ในเทอร์มินัล) เพื่อเปิดในแท็บใหม่</span></div></div>
       <div class="ed-err hidden"><div class="ed-err-box"></div></div>
     </div>
     <div class="ed-status" aria-live="polite">
@@ -131,6 +132,7 @@ function ensureWindow(opts = {}) {
   bannerEl = root.querySelector('.ed-banner');
   surfaceEl = root.querySelector('.ed-surface');
   errEl = root.querySelector('.ed-err');
+  emptyEl = root.querySelector('.ed-empty');
   vimEl = root.querySelector('.ed-vim');
   posEl = root.querySelector('.ed-pos');
   infoEl = root.querySelector('.ed-info');
@@ -307,8 +309,11 @@ function renderActive() {
   if (!t) {
     posEl.textContent = ''; infoEl.textContent = '';
     setBanner('');
+    if (emptyEl) emptyEl.classList.remove('hidden');
+    if (editor) editor.setModel(null);
     return;
   }
+  if (emptyEl) emptyEl.classList.add('hidden');
   if (t.status === 'error') {
     setBanner(`เปิด ${t.name} ไม่สำเร็จ: ${t.error}`, 'err');
     infoEl.textContent = t.path;

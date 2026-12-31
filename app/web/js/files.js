@@ -13,6 +13,17 @@ function joinPath(dir, name) { return dir === 'v:/' ? `v:/${name}` : `${dir}/${n
 const RECENT = 'recent:/';
 const TRASH_SENTINEL = 'trash:/';
 
+// live Files windows so "open Trash" can reuse one instead of stacking a new window
+const filesWindows = [];
+export function openTrashWindow() {
+  const last = filesWindows[filesWindows.length - 1];
+  if (last && last.win && last.win.el && document.body.contains(last.win.el)) {
+    last.win.restore(); last.win.focus(); last.go('trash:/');
+    return last.win;
+  }
+  return openFilesWindow('trash:/');
+}
+
 export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   const st = {
     path: initialPath, view: opts.view === 'list' ? 'list' : 'grid', sort: ['name', 'size', 'type', 'modified'].includes(opts.sort) ? opts.sort : 'name', order: opts.order === 'desc' ? 'desc' : 'asc', foldersFirst: true,
@@ -68,6 +79,10 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
 
   const win = openWindow({ appId: 'files', title: 'ไฟล์', width: opts.w || 880, height: opts.h || 580, minWidth: 320, minHeight: 230, singleton: false, content: root, x: opts.x, y: opts.y });
   win.setTitle('ไฟล์ — v:/');
+  const regEntry = { win, go: (p) => { if (p) { st.history.push(st.path); nav(p); } } };
+  filesWindows.push(regEntry);
+  const prevOnClose = null;
+  win.onClose = () => { const i = filesWindows.indexOf(regEntry); if (i >= 0) filesWindows.splice(i, 1); };
   win.getRestoreState = () => ({ path: (isRecentShim() || st.path === TRASH_SENTINEL) ? 'v:/' : st.path, view: st.view, sort: st.sort, order: st.order });
 
   // navigation history (for the back button)
@@ -205,7 +220,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
     if (!st.entries.length) {
       const d = document.createElement('div');
       d.className = 'fs-empty';
-      d.textContent = st.q.trim() ? 'ไม่พบไฟล์ที่ตรงกับคำค้น' : 'โฟลเดอร์นี้ว่าง — ลากไฟล์มาวาง หรือกดปุ่มอัปโหลด';
+      d.textContent = st.q.trim() ? 'ไม่พบไฟล์ที่ตรงกับคำค้น' : (isTrash() ? 'Trash ว่าง — ไม่มีไฟล์ที่ลบไว้' : isRecent() ? 'ยังไม่มีไฟล์ล่าสุด' : 'โฟลเดอร์นี้ว่าง — ลากไฟล์มาวาง หรือกดปุ่มอัปโหลด');
       elBody.appendChild(d);
     } else if (st.view === 'grid') {
       const grid = document.createElement('div');
@@ -376,6 +391,7 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
   }
 
   async function inlineRename(e) {
+    if (isRecent() || isTrash()) { toast('มุมมองนี้แก้ชื่อไม่ได้ — กลับไปที่ Workspace ก่อนนะคะ', { err: true }); return; }
     const el = elBody.querySelector(`[data-path="${cssEscape(e.path)}"]`);
     if (!el) return;
     const nameEl = el.querySelector('.fname') || el.querySelector('.c-name span');
@@ -499,6 +515,16 @@ export function openFilesWindow(initialPath = 'v:/', opts = {}) {
 
   function itemMenu(e, x, y) {
     if (e.trashId) return trashMenu(e, x, y);
+    if (isRecent()) {
+      return openMenu([
+        { label: e.type === 'folder' ? 'เปิดโฟลเดอร์' : (isEditableName(e.name) ? 'เปิดในเอดิเตอร์' : 'เปิดดู'), onClick: () => openEntry(e) },
+        ...(e.type === 'file' && isEditableName(e.name) ? [{ label: 'ดูตัวอย่าง (อ่านอย่างเดียว)', onClick: () => openPreview(e.path, e) }] : []),
+        { label: 'ดาวน์โหลด', onClick: () => downloadEntry(e), disabled: e.type === 'folder' },
+        { sep: true },
+        { label: 'คัดลอก path', onClick: () => copyPath(e) },
+        { label: 'รายละเอียด', onClick: () => showDetails(e) },
+      ], x, y);
+    }
     const sel = selectedEntries();
     const paths = sel.length ? sel.map((s) => s.path) : [e.path];
     openMenu([
