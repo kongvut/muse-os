@@ -39,7 +39,7 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 |---|---|---|
 | **Phase 1** | shell + WM, Files (browse/list/grid/sort/search/rename/copy/move/create), upload (picker + drag-drop, quota + type checks), Preview (image/PDF/text), owner check on every action, audit log, appearance settings subset | **built** |
 | **Phase 2** | Terminal (English-only allowlist, multiple sessions, cwd + history server-side), Monaco 0.58 + monaco-vim bundle local (tabs, Vim, conflict-safe save, drafts), file-type routing from Files and Terminal, editor/terminal settings, `POST /api/fs/write` with version check | **built** |
-| Phase 3 | System charts/breakdown, full Settings, Recent, layout restore, accessibility pass | not built |
+| **Phase 3** | System app (CPU/memory/storage/uptime cards, 60-sample charts, meter bars, storage breakdown + largest files), complete Settings (Storage panel, audit viewer, custom wallpaper upload/delete, About disclosures), Recent location, layout restore (Files path/view · Terminal session · Editor tabs), status-summary meters + quick actions + trash chip, a11y pass (dialog focus trap/restore, long-press context menus), mobile bottom-sheet dialogs | **built** |
 | Phase 4 | Trash, download, ZIP export, Markdown preview, video/audio, app registry in Settings | not built |
 
 ## Spec mapping (implemented items)
@@ -84,8 +84,8 @@ Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DI
 - **Owner auth**: the Muse Space runtime normally provides the owner session. This standalone
   build implements it with a passphrase hash in `auth.json` (scrypt, salt) and an HttpOnly cookie;
   the plaintext is written once to `owner-passphrase.txt` (0600) on the host only.
-- **Custom wallpaper upload**, window-layout restore, Recent, Trash UI, download, ZIP, System
-  charts, Markdown/video/ZIP preview: deferred to their phases per BUILD §4.
+- **Trash UI**, download, ZIP export, Markdown/video/ZIP preview, and the Settings → About app
+  registry UI: deferred to Phase 4 per BUILD §4 (Trash internals + registry objects exist).
 - **`rm`/`rmdir` in the terminal** move items into the workspace `.muse-trash/` folder (hidden
   from listings, meta.json per item) as groundwork shared with Phase 4; the Trash UI/restore is
   not built yet, and trashed bytes are not yet counted in quota (terminal `quota` says so).
