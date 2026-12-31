@@ -103,7 +103,17 @@ export function openWindow({ appId, title, width = 760, height = 500, minWidth =
       win.maximized = false;
     }
   };
-  win.close = () => {
+  win.close = async () => {
+    if (win._closing) return;
+    if (win.beforeClose) {
+      win._closing = true;
+      let ok = true;
+      try { ok = await win.beforeClose(); } catch { ok = true; }
+      win._closing = false;
+      if (ok === false) return;
+    }
+    if (win.closed) return;
+    win.closed = true;
     const i = wins.indexOf(win);
     if (i >= 0) wins.splice(i, 1);
     el.remove();

@@ -19,6 +19,12 @@ export function defaultSettings() {
     fontSizeScale: 1,
     windowAnimations: true,
     dockPosition: 'bottom',
+    editorVimMode: true,
+    editorWordWrap: true,
+    editorMinimap: false,
+    editorTabSize: 2,
+    terminalFontSize: 14,
+    terminalChips: true,
   };
 }
 
@@ -70,6 +76,21 @@ export function validatePatch(patch, current) {
   if ('dockPosition' in patch) {
     if (!DOCK_POSITIONS.includes(patch.dockPosition)) throw new HttpError(400, 'dockPosition must be bottom or top');
     next.dockPosition = patch.dockPosition;
+  }
+  for (const k of ['editorVimMode', 'editorWordWrap', 'editorMinimap', 'terminalChips']) {
+    if (k in patch) {
+      if (typeof patch[k] !== 'boolean') throw new HttpError(400, `${k} must be true or false`);
+      next[k] = patch[k];
+    }
+  }
+  if ('editorTabSize' in patch) {
+    if (![2, 4, 8].includes(patch.editorTabSize)) throw new HttpError(400, 'editorTabSize must be 2, 4 or 8');
+    next.editorTabSize = patch.editorTabSize;
+  }
+  if ('terminalFontSize' in patch) {
+    const v = Number(patch.terminalFontSize);
+    if (!Number.isFinite(v) || v < 10 || v > 24) throw new HttpError(400, 'terminalFontSize must be between 10 and 24');
+    next.terminalFontSize = Math.round(v * 10) / 10;
   }
   return next;
 }

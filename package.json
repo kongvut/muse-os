@@ -1,0 +1,16 @@
+{
+  "name": "muse-os-hermes",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Muse OS standalone build (Hermes) — server is dependency-free; this manifest is for the editor vendor bundle only",
+  "type": "module",
+  "scripts": {
+    "build:editor": "node scripts/build-editor.mjs",
+    "test": "node tests/acceptance.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "monaco-editor": "0.58.0",
+    "monaco-vim": "0.4.4"
+  }
+}

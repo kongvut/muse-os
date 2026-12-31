@@ -94,6 +94,33 @@ function render(root, ctx) {
 
   root.appendChild(row('ตำแหน่ง dock', 'ล่างหรือบน', seg(DOCK_POS, s.dockPosition, (v) => ctx.updateSettings({ dockPosition: v }))));
 
+  function switchRow(label, hint, key) {
+    const sw = document.createElement('button');
+    sw.type = 'button'; sw.className = 'switch'; sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(!!s[key])); sw.setAttribute('aria-label', label);
+    sw.addEventListener('click', () => ctx.updateSettings({ [key]: !s[key] }));
+    return row(label, hint, sw);
+  }
+
+  // ---- Editor ----
+  const hEd = document.createElement('h3'); hEd.textContent = 'เอดิเตอร์'; root.appendChild(hEd);
+  root.appendChild(switchRow('Vim mode', 'ค่าเริ่มต้นเปิด (Normal / Insert / Visual, :w :q :wq)', 'editorVimMode'));
+  root.appendChild(switchRow('ตัดบรรทัดอัตโนมัติ', 'word wrap', 'editorWordWrap'));
+  root.appendChild(switchRow('Minimap', 'แผนที่ไฟล์ด้านขวา', 'editorMinimap'));
+  root.appendChild(row('ขนาด tab', 'ช่องว่างย่อหน้า', seg([[2, '2'], [4, '4'], [8, '8']], s.editorTabSize, (v) => ctx.updateSettings({ editorTabSize: v }))));
+
+  // ---- Terminal ----
+  const hTerm = document.createElement('h3'); hTerm.textContent = 'เทอร์มินัล'; root.appendChild(hTerm);
+  const tWrap = document.createElement('div'); tWrap.style.cssText = 'display:flex;align-items:center;gap:8px;';
+  const tVal = document.createElement('span'); tVal.className = 'chip'; tVal.textContent = `${s.terminalFontSize}px`;
+  const tRange = document.createElement('input'); tRange.type = 'range'; tRange.className = 'slider'; tRange.min = '10'; tRange.max = '24'; tRange.step = '1'; tRange.value = String(s.terminalFontSize);
+  tRange.setAttribute('aria-label', 'ขนาดตัวอักษรเทอร์มินัล');
+  tRange.addEventListener('input', () => { tVal.textContent = `${tRange.value}px`; });
+  tRange.addEventListener('change', () => ctx.updateSettings({ terminalFontSize: Number(tRange.value) }));
+  tWrap.append(tRange, tVal);
+  root.appendChild(row('ขนาดตัวอักษร', '10–24 px (เทอร์มินัลเป็นภาษาอังกฤษเสมอ ไม่เปลี่ยนตามภาษา UI)', tWrap));
+  root.appendChild(switchRow('แถบคำสั่งลัด', 'quick-command chips', 'terminalChips'));
+
   // About
   const h2 = document.createElement('h3'); h2.textContent = 'เกี่ยวกับ';
   root.appendChild(h2);
@@ -104,8 +131,11 @@ function render(root, ctx) {
     `assistant: ${cfg.assistantName} · owner: ${cfg.userDisplayName}`,
     `quota basis: ${cfg.workspaceQuotaBasis} (${cfg.workspaceQuotaBytes} bytes)`,
     'นี่คือ "Muse Space" แบบ standalone ที่สร้างบนเครื่องจริง ไม่ใช่ SSH ไม่ใช่ shell',
-    'host read-only: ไม่มี (ยังไม่เปิดเผย host path ในเฟสนี้) — host:/ ไม่มีใน Phase 1',
-    'Phase 1: shell · Files · upload · Preview — ยังไม่มี Terminal/Editor/Trash/Download/ZIP (เฟสถัดไป)',
+    `apps: ${(ctx.apps || []).map((a) => a.name).join(' · ')}`,
+    'host read-only: ไม่มี — runtime นี้ไม่เปิดเผย host directory (host:/ รายงานว่า Not available)',
+    'editor: Monaco 0.58 + monaco-vim bundle local (/vendor/editor/) — workers จริง (editor, ts, json, css, html) ไม่มี CDN และไม่มี importScripts bootstrap',
+    'terminal: allowlist ภาษาอังกฤษล้วน ไม่มี shell · rm/rmdir ย้ายเข้า Trash (ยังไม่มี UI Trash — Phase 4)',
+    'Phase 2: เพิ่ม Terminal + Editor — ยังไม่มี Trash/Download/ZIP/Markdown preview/registry UI (Phase 4) · System charts (Phase 3)',
   ];
   for (const ln of lines) { const p = document.createElement('p'); p.style.margin = '0 0 4px'; p.textContent = ln; about.appendChild(p); }
   root.appendChild(about);

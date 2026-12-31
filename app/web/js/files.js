@@ -4,6 +4,7 @@ import { openWindow } from './wm.js';
 import { fileIcon, kindOf, svgGlyph } from './icons.js';
 import { closeMenu, dialog, fmtBytes, fmtTime, openMenu, promptDialog, toast } from './ui.js';
 import { openPreview } from './preview.js';
+import { openEditorFile, isEditableName } from './editor.js';
 
 function baseName(p) { const i = p.lastIndexOf('/'); return i < 0 ? p : p.slice(i + 1); }
 function parentOf(p) { if (p === 'v:/') return null; const i = p.lastIndexOf('/'); return i <= 3 ? 'v:/' : p.slice(0, i); }
@@ -272,6 +273,8 @@ export function openFilesWindow(initialPath = 'v:/') {
 
   async function openEntry(e) {
     if (e.type === 'folder') return navTo(e.path);
+    // file-type routing: text/code → Editor, images/PDF/others → Preview
+    if (isEditableName(e.name)) return openEditorFile(e.path);
     openPreview(e.path, e);
   }
 
@@ -415,7 +418,8 @@ export function openFilesWindow(initialPath = 'v:/') {
     const sel = selectedEntries();
     const paths = sel.length ? sel.map((s) => s.path) : [e.path];
     openMenu([
-      { label: e.type === 'folder' ? 'เปิดโฟลเดอร์' : 'เปิดดู', onClick: () => openEntry(e) },
+      { label: e.type === 'folder' ? 'เปิดโฟลเดอร์' : (isEditableName(e.name) ? 'เปิดในเอดิเตอร์' : 'เปิดดู'), onClick: () => openEntry(e) },
+      ...(e.type === 'file' && isEditableName(e.name) ? [{ label: 'ดูตัวอย่าง (อ่านอย่างเดียว)', onClick: () => openPreview(e.path, e) }] : []),
       { sep: true },
       { label: 'เปลี่ยนชื่อ', onClick: () => inlineRename(e), disabled: paths.length !== 1 },
       { label: 'คัดลอก', onClick: () => { st.clipboard = { op: 'copy', paths }; toast(`คัดลอก ${paths.length} รายการ`); } },

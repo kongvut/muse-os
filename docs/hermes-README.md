@@ -28,10 +28,23 @@ node -e "import('./app/server/auth.mjs').then(a => a.setPassphrase('new-passphra
 Data layout (`DATA_DIR`): `config.json`, `auth.json`, `owner-passphrase.txt`, `settings.json`,
 `layout.json`, `audit.ndjson`, `workspace/` (`v:/`), `uploads/`.
 
+## Editor vendor bundle
+
+The Editor uses Monaco 0.58 + monaco-vim, bundled locally into `app/web/vendor/editor/`
+(no CDN at runtime, no importScripts worker bootstrap, workers are same-origin module files).
+Rebuild after changing the versions:
+
+```bash
+npm install                # devDependencies only (esbuild, monaco-editor, monaco-vim)
+npm run build:editor       # writes vendor/editor + runs the CDN/importScripts guard
+```
+
+The server itself has no npm dependencies; `node_modules/` is only needed for the rebuild.
+
 ## Test
 
 ```bash
-node tests/acceptance.mjs     # spawns a throwaway instance, 65 checks
+node tests/acceptance.mjs     # spawns a throwaway instance, 136 checks through Phase 2
 ```
 
 ## Conformance & gaps

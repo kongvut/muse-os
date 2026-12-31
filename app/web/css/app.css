@@ -271,3 +271,81 @@ body.dock-top .status-summary { top: 78px; }
   * { transition: none !important; animation: none !important; }
 }
 html.no-anim * { transition: none !important; animation: none !important; }
+
+/* ======================= Terminal (always dark cocoa) ======================= */
+.term {
+  display: flex; flex-direction: column; height: 100%; min-height: 0;
+  background: #1E1813; color: #F4EBDD;
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--term-fs, 14px); line-height: 1.5;
+}
+.term-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 4px; scrollbar-color: #5b4a3a #1E1813; }
+.term-out { white-space: pre-wrap; word-break: break-word; }
+.term-block { margin: 0 0 4px; white-space: pre-wrap; word-break: break-word; font: inherit; color: #F4EBDD; }
+.term-block.err { color: #FF9B8A; }
+.term-block.dim { color: #A8977F; }
+.term-echo { white-space: pre-wrap; word-break: break-word; }
+.term-prompt { color: #8EC5FF; font-weight: 600; }
+.term-echo .term-cmd { color: #F4EBDD; }
+.term-line { display: flex; align-items: baseline; gap: 0; padding: 2px 12px 8px; border-top: 1px solid rgba(244, 235, 221, .08); }
+.term-line .term-prompt { white-space: pre; flex: 0 0 auto; }
+.term-input {
+  flex: 1; min-width: 0; background: transparent; border: 0; color: #F4EBDD; caret-color: #FF9F5A;
+  font: inherit; padding: 2px 0; margin: 0;
+}
+.term-input::selection { background: #4E627F; }
+/* scoped: only the terminal input hides its focus ring (the caret shows focus) */
+.term .term-input:focus, .term .term-input:focus-visible { outline: none; box-shadow: none; border: 0; }
+.term-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid rgba(244, 235, 221, .08); }
+.term-chip {
+  border: 1px solid rgba(244, 235, 221, .16); background: rgba(244, 235, 221, .06); color: #F4EBDD;
+  border-radius: 7px; padding: 4px 9px; font: inherit; font-size: .78em; cursor: pointer;
+}
+.term-chip:hover { background: rgba(244, 235, 221, .14); }
+.term-chip:focus-visible { outline: 2px solid #8EC5FF; outline-offset: 1px; }
+.term-chip-add { margin-left: auto; border-color: rgba(255, 159, 90, .5); color: #FFCB9A; }
+.term-keys { display: none; }
+@media (max-width: 719px) {
+  .term-keys { display: flex; gap: 6px; padding: 0 10px 8px; }
+  .term-key { flex: 1; padding: 9px 0; border-radius: 8px; border: 1px solid rgba(244, 235, 221, .18); background: rgba(244, 235, 221, .08); color: #F4EBDD; font: inherit; font-size: .8em; }
+  .term-line { padding-bottom: 10px; }
+  .term-chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 6px; }
+  .term-chip { white-space: nowrap; }
+}
+
+/* ======================= Editor (Monaco) ======================= */
+.ed { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--surface); }
+.ed-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; padding: 4px 6px 0; background: var(--surface-2); border-bottom: 1px solid var(--border); flex: 0 0 auto; scrollbar-width: thin; }
+.ed-tab { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 10px; border-radius: 8px 8px 0 0; font-size: .8rem; color: var(--muted); cursor: pointer; white-space: nowrap; max-width: 220px; }
+.ed-tab:hover { background: var(--surface-3); color: var(--text); }
+.ed-tab.active { background: var(--surface); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); }
+.ed-tab.err .ed-tab-name { color: #D64545; }
+.ed-tab-name { overflow: hidden; text-overflow: ellipsis; }
+.ed-tab-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: 0 0 auto; }
+.ed-tab.dirty .ed-tab-dot { background: var(--accent-2); }
+.ed-tab-x { border: 0; background: transparent; color: inherit; width: 18px; height: 18px; border-radius: 5px; font-size: 1rem; line-height: 1; cursor: pointer; flex: 0 0 auto; }
+.ed-tab-x:hover { background: var(--surface-3); color: var(--text); }
+.ed-tab-new { border: 0; background: transparent; color: var(--muted); padding: 0 8px; font-size: 1.1rem; cursor: pointer; border-radius: 8px 8px 0 0; }
+.ed-tab-new:hover { background: var(--surface-3); color: var(--text); }
+.ed-banner { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: .78rem; background: var(--surface-2); color: var(--text); border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.ed-banner.hidden { display: none; }
+.ed-banner.warn { background: color-mix(in srgb, var(--accent-2) 22%, var(--surface)); }
+.ed-banner.err { background: color-mix(in srgb, #D64545 18%, var(--surface)); color: var(--text); }
+.ed-banner-btn { padding: 2px 8px; font-size: .76rem; }
+.ed-surface { flex: 1; min-height: 0; position: relative; }
+.ed-surface .monaco-editor { position: absolute; inset: 0; }
+.ed-err { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--surface); z-index: 5; }
+.ed-err.hidden { display: none; }
+.ed-err-box { max-width: 480px; border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface-2); padding: 16px 18px; font-size: .85rem; line-height: 1.6; }
+.ed-err-box strong { display: block; margin-bottom: 6px; font-size: .95rem; }
+.ed-err-box p { margin: 0 0 6px; word-break: break-word; }
+.ed-status { display: flex; align-items: center; gap: 10px; padding: 3px 10px; font-family: "Geist Mono", ui-monospace, monospace; font-size: .72rem; color: var(--muted); background: var(--surface-2); border-top: 1px solid var(--border); flex: 0 0 auto; min-height: 22px; }
+.ed-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-vim { order: 3; }
+.ed-vim .vim-status-bar { font-family: inherit; }
+.ed-vim.hidden { display: none; }
+@media (max-width: 719px) {
+  .ed-tabs { padding-top: 2px; }
+  .ed-status { font-size: .68rem; }
+  .ed-info { display: none; }
+}

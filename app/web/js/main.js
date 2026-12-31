@@ -3,6 +3,8 @@ import { api } from './api.js';
 import { initWM, allWindows } from './wm.js';
 import { openFilesWindow } from './files.js';
 import { openSettingsWindow } from './settings.js';
+import { openTerminalWindow } from './terminal.js';
+import { openEditorWindow } from './editor.js';
 import { appArt } from './icons.js';
 import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
 
@@ -11,10 +13,13 @@ const $ = (s) => document.querySelector(s);
 let ctx = null;
 let shellReady = false;
 
-const APPS = [
-  { id: 'files', name: 'ไฟล์', open: () => openFilesWindow('v:/') },
-  { id: 'settings', name: 'ตั้งค่า', open: () => openSettingsWindow(ctx) },
-  { id: 'preview', name: 'ดูตัวอย่าง', open: () => toast('-open ดูตัวอย่าง: เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก)') },
+// App registry: id, name, icon, singleton, default/minimum sizes, file types it opens.
+export const APPS = [
+  { id: 'files', name: 'ไฟล์', icon: 'files', singleton: false, width: 860, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['folder'], open: () => openFilesWindow('v:/') },
+  { id: 'terminal', name: 'เทอร์มินัล', icon: 'terminal', singleton: false, width: 720, height: 420, minWidth: 300, minHeight: 200, opensFileTypes: [], open: () => openTerminalWindow() },
+  { id: 'editor', name: 'เอดิเตอร์', icon: 'editor', singleton: true, width: 880, height: 580, minWidth: 320, minHeight: 240, opensFileTypes: ['text', 'code'], open: () => openEditorWindow() },
+  { id: 'preview', name: 'ดูตัวอย่าง', icon: 'preview', singleton: false, width: 720, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['image', 'pdf'], open: () => toast('เปิดดูตัวอย่าง: เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก)') },
+  { id: 'settings', name: 'ตั้งค่า', icon: 'settings', singleton: true, width: 640, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: [], open: () => openSettingsWindow(ctx) },
 ];
 const appById = (id) => APPS.find((a) => a.id === id);
 
@@ -65,15 +70,17 @@ function applySettings(s) {
   document.body.classList.toggle('dock-top', s.dockPosition === 'top');
   const wp = $('#wallpaper');
   if (wp) wp.style.backgroundImage = `url(/assets/wallpapers/${s.wallpaper}.svg)`;
+  window.dispatchEvent(new CustomEvent('muse:settings', { detail: s }));
 }
 
 async function initShell() {
   const boot = await api('/api/bootstrap');
   ctx = {
-    config: boot.config, settings: boot.settings, layout: boot.layout, wallpapers: boot.wallpapers, limits: boot.limits,
+    config: boot.config, settings: boot.settings, layout: boot.layout, wallpapers: boot.wallpapers, limits: boot.limits, apps: APPS,
     updateSettings(patch) { return updateSettings(patch); },
     previewSettings(patch) { applySettings({ ...ctx.settings, ...patch }); },
   };
+  window.__museCtx = ctx;
   if (!shellReady) {
     initWM($('#windows'));
     window.addEventListener('wm:change', renderDock);

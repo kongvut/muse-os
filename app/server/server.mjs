@@ -13,6 +13,7 @@ import { currentSettings, loadSettings, saveSettings, validatePatch, WALLPAPERS 
 import { status } from './status.mjs';
 import { currentLayout, loadLayout, saveLayout, validateLayoutPatch } from './layout.mjs';
 import { HttpError, json, jsonError, parseCookies, readBody, readJson, send } from './util.mjs';
+import { closeSession, completeTerminal, createSession, listSessions, loadTerminal, promptFor, runTerminal } from './terminal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.join(HERE, '..', 'web');
@@ -243,6 +244,49 @@ route('POST', '/api/upload/abort', async ({ req, res }) => {
   json(res, 200, await abortUpload(b.id));
 });
 
+// ---- text write (editor saves; server-side version check) ----
+route('POST', '/api/fs/write', async ({ req, res }) => {
+  const b = await readJson(req, 4 * 1024 * 1024);
+  const cfg = getConfig();
+  if (typeof b.content !== 'string') throw new HttpError(400, 'content must be a string');
+  if (Buffer.byteLength(b.content, 'utf8') > cfg.maxTextEditMiB * 1024 * 1024) {
+    throw new HttpError(413, `text is larger than the ${cfg.maxTextEditMiB} MiB editing limit — open it read-only in Preview`);
+  }
+  try {
+    const e = await store.writeTextEntry(b.path, b.content, { baseVersion: b.baseVersion, force: !!b.force, create: !!b.create });
+    await audit({ action: 'fs.write', target: e.path, result: 'ok' });
+    json(res, 200, e);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'fs.write', target: String(b.path || ''), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+// ---- terminal (English-only allowlisted interpreter; never a shell) ----
+route('GET', '/api/terminal/sessions', async ({ req, res }) => {
+  json(res, 200, { sessions: listSessions() });
+});
+
+route('POST', '/api/terminal/session', async ({ req, res }) => {
+  json(res, 200, await createSession());
+});
+
+route('POST', '/api/terminal/close', async ({ req, res }) => {
+  const b = await readJson(req);
+  json(res, 200, await closeSession(b.id));
+});
+
+route('POST', '/api/terminal/run', async ({ req, res }) => {
+  const b = await readJson(req);
+  const out = await runTerminal(b.id, b.line);
+  json(res, 200, { ...out, prompt: out.prompt || promptFor({ id: b.id, cwd: out.cwd }) });
+});
+
+route('POST', '/api/terminal/complete', async ({ req, res }) => {
+  const b = await readJson(req);
+  json(res, 200, await completeTerminal(b.id, b.line));
+});
+
 // ---- settings / audit ----
 route('GET', '/api/settings', async ({ req, res }) => json(res, 200, currentSettings()));
 
@@ -330,6 +374,7 @@ export async function start() {
   await loadSettings();
   await loadLayout();
   await initUploads();
+  await loadTerminal();
   const cfg = getConfig();
   const port = Number(process.env.PORT || cfg.port || 9130);
   const host = process.env.HOST || cfg.host || '127.0.0.1';

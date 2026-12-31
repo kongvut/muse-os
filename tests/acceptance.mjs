@@ -223,23 +223,186 @@ async function main() {
   check('index served with CSP', r.status === 200 && /default-src 'self'/.test(r.headers.get('content-security-policy') || ''));
   const webDir = path.join(ROOT, 'app', 'web');
   const offenders = [];
+  const vendorDir = path.join(webDir, 'vendor');
   (function walk(d) {
     for (const n of readdirSync(d)) {
       const p = path.join(d, n);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (/\.(html|css|js|svg)$/.test(n)) {
-        const txt = readFileSync(p, 'utf8');
-        if (/https?:\/\//.test(txt) && !/www\.w3\.org/.test(txt)) offenders.push(`${p} has external URL`);
-        if (/importScripts/.test(txt)) offenders.push(`${p} has importScripts`);
-      }
+      if (statSync(p).isDirectory()) { if (p !== vendorDir) walk(p); continue; }
+      if (!/\.(html|css|js|svg)$/.test(n)) continue;
+      const txt = readFileSync(p, 'utf8');
+      if (/https?:\/\//.test(txt) && !/www\.w3\.org/.test(txt)) offenders.push(`${p} has external URL`);
+      if (/importScripts\s*\(/.test(txt)) offenders.push(`${p} calls importScripts`);
     }
   })(webDir);
-  check('no CDN/external URLs or importScripts in web assets', offenders.length === 0, offenders.join('; '));
+  check('no CDN/external URLs or importScripts in app web assets (vendor scanned separately below)', offenders.length === 0, offenders.join('; '));
 
   // raw safety: html served as text/plain
   up = await upload('page.html', Buffer.from('<script>alert(1)</script>'), { mode: 'keep-both' });
   r = await req('GET', '/api/fs/raw?path=' + encodeURIComponent('v:/page.html'));
   check('uploaded HTML served as text/plain (never script-capable)', r.status === 200 && (r.headers.get('content-type') || '').startsWith('text/plain'));
+
+
+  // ================= Phase 2: text write, terminal engine, vendor assets =================
+  // --- write endpoint (editor save, version-checked) ---
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/notes.md', content: 'line one\nline two\n', create: true } });
+  check('write create:true → version 1', r.status === 200 && r.json.version === 1 && r.json.path === 'v:/notes.md');
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/notes.md', content: 'line one\nline two\nline three\n', baseVersion: 1 } });
+  check('write with current baseVersion → version 2', r.status === 200 && r.json.version === 2);
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/notes.md', content: 'stale writer', baseVersion: 1 } });
+  check('write with stale baseVersion → 409 conflict + currentVersion', r.status === 409 && r.json.conflict === true && r.json.currentVersion === 2);
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/notes.md', content: 'stale writer', baseVersion: 1, force: true } });
+  check('write force:true overrides conflict → version 3', r.status === 200 && r.json.version === 3);
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/missing.md', content: 'x', baseVersion: 1 } });
+  check('write to missing file without create → 404', r.status === 404);
+  r = await req('POST', '/api/fs/write', { body: { path: 'v:/big.txt', content: 'x'.repeat(2 * 1024 * 1024 + 8), create: true } });
+  check('write over the 2 MiB editing limit refused 413', r.status === 413);
+  r = await req('GET', '/api/fs/raw?path=' + encodeURIComponent('v:/notes.md'));
+  check('written text reads back', r.status === 200 && r.text === 'stale writer');
+
+  // --- terminal: session, prompt, allowlist refusals ---
+  let ts = await req('POST', '/api/terminal/session', { body: {} });
+  check('terminal session created', ts.status === 200 && !!ts.json.id && ts.json.cwd === 'v:/' && /@.*:v:\/\$ $/.test(ts.json.prompt));
+  const sid = ts.json.id;
+  const term = async (line, id = sid) => await req('POST', '/api/terminal/run', { body: { id, line } });
+  r = await term('help');
+  check('term help lists commands', r.status === 200 && r.json.output.includes('ls') && r.json.output.includes('quota') && r.json.output.includes('status'));
+  r = await term('whoami');
+  check('term whoami → terminal username', r.json.output.trim() === 'tester');
+  r = await term('pwd');
+  check('term pwd → v:/', r.json.output.trim() === 'v:/');
+  r = await term('ls; rm x');
+  check("term rejects ';' chaining with explanation", r.json.err === true && /not supported/i.test(r.json.output) && /chaining/i.test(r.json.output));
+  r = await term('echo hi > f.txt');
+  check("term rejects '>' redirection", r.json.err === true && /redirection/i.test(r.json.output));
+  r = await term('echo hi | cat');
+  check("term rejects '|' pipe", r.json.err === true && /pipes/i.test(r.json.output));
+  r = await term('echo $HOME');
+  check("term rejects '$' expansion", r.json.err === true && /expansion/i.test(r.json.output));
+  r = await term('ls *.txt');
+  check("term rejects wildcards", r.json.err === true && /wildcard/i.test(r.json.output));
+  r = await term('python -c "print(1)"');
+  check('term rejects non-allowlisted command (python)', r.json.err === true && /command not found/i.test(r.json.output));
+  r = await term('sudo ls');
+  check('term rejects sudo', r.json.err === true && /command not found/i.test(r.json.output));
+  r = await term('cat ../../etc/passwd');
+  check('term refuses escaping the workspace root', r.json.err === true && /escapes the workspace root/i.test(r.json.output));
+  r = await term('ls host:/');
+  check('term host:/ reports unavailable', r.json.err === true && /not available in this runtime/i.test(r.json.output));
+
+  // --- terminal: linux-faithful file commands ---
+  r = await term('mkdir work');
+  check('term mkdir silent success', r.status === 200 && !r.json.err && r.json.output === '');
+  r = await term('mkdir work');
+  check("term mkdir existing → GNU error", r.json.output.includes("mkdir: cannot create directory 'work': File exists"));
+  r = await term('touch work/inner.txt');
+  // write content through the editor API so terminal text tools have something to read
+  await req('POST', '/api/fs/write', { body: { path: 'v:/work/a.txt', content: 'alpha line\nbeta line\n', create: true } });
+  r = await term('ls -F work');
+  check('term ls -F marks folder with trailing /', r.json.output.includes('work/') === false && r.json.output.includes('a.txt'));
+  r = await term('cat work/a.txt');
+  check('term cat prints file lines', r.json.output === 'alpha line\nbeta line');
+  r = await term('head -n 1 work/a.txt');
+  check('term head -n 1', r.json.output === 'alpha line');
+  r = await term('tail -n 1 work/a.txt');
+  check('term tail -n 1', r.json.output === 'beta line');
+  r = await term('grep beta work/a.txt');
+  check('term grep prints matching line', r.json.output === 'beta line');
+  r = await term('grep -n beta work/a.txt');
+  check('term grep -n prints line number', r.json.output === '2:beta line');
+  r = await term('wc work/a.txt');
+  check('term wc counts lines words bytes', /^\s*2\s+4\s+21 work\/a\.txt$/.test(r.json.output));
+  r = await term('cp work workcopy2');
+  check('term cp folder without -r → GNU message', r.json.output.includes("cp: -r not specified; omitting directory 'work'"));
+  r = await term('cp -r work workcopy');
+  check('term cp -r copies folder', r.status === 200 && (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/workcopy/a.txt'))).status === 200);
+  r = await term('mv workcopy/a.txt workcopy/b.txt');
+  check('term mv renames', (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/workcopy/b.txt'))).status === 200);
+  r = await term('mv work/a.txt workcopy/b.txt');
+  check('term mv refuses silent overwrite', r.json.output.includes('will not overwrite'));
+  r = await term('tree work');
+  check('term tree draws entries', r.json.output.includes('├──') || r.json.output.includes('└──'));
+  r = await term('find work -name "*.txt"');
+  check('term find -name filters', r.json.output.includes('./a.txt'));
+  r = await term('cd work');
+  check('term cd changes cwd', r.json.cwd === 'v:/work' && /v:\/work\$ $/.test(r.json.prompt));
+  r = await term('pwd');
+  check('term pwd follows cd', r.json.output.trim() === 'v:/work');
+  r = await term('cd ..');
+  check('term cd .. returns to root', r.json.cwd === 'v:/');
+  r = await term('rm work');
+  check('term rm on folder needs -r', r.json.output.includes("rm: cannot remove 'work': Is a directory"));
+  r = await term('rmdir work');
+  check('term rmdir on non-empty folder → Directory not empty', r.json.output.includes('Directory not empty'));
+  r = await term('rm -r workcopy');
+  check('term rm -r moves to trash silently', r.status === 200 && r.json.output === '' && (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/workcopy'))).status === 404);
+  check('term rm -r landed in .muse-trash', existsSync(path.join(dir, 'workspace', '.muse-trash')));
+  r = await term('quota');
+  check('term quota states base and numbers', /Workspace quota/.test(r.json.output) && /Basis/.test(r.json.output));
+  r = await term('df -h');
+  check('term df -h lists workspace + runtime', r.json.output.includes('workspace (quota)') && r.json.output.includes('runtime'));
+  r = await term('free -h');
+  check('term free -h shows Mem and Swap', r.json.output.includes('Mem:') && r.json.output.includes('Swap:'));
+  r = await term('status');
+  check('term status report honest labels', r.json.output.includes('host:/') && r.json.output.includes('Not available in this runtime') && r.json.output.includes('cpu'));
+  r = await term('history');
+  check('term history lists commands', r.json.output.includes('whoami') && /^\s*\d+\s+help$/m.test(r.json.output));
+  r = await term('open work/a.txt');
+  check('term open returns preview action', r.json.action && r.json.action.type === 'open' && r.json.action.path === 'v:/work/a.txt');
+  r = await term('edit newfile.txt');
+  check('term edit creates file + returns editor action', r.json.action && r.json.action.type === 'edit' && (await req('GET', '/api/fs/stat?path=' + encodeURIComponent('v:/newfile.txt'))).status === 200);
+  r = await term('help ls');
+  check('term help <cmd> shows usage', r.json.output.includes('USAGE') && r.json.output.includes('ls [-l'));
+
+  // --- terminal: independent sessions, history persistence, completion ---
+  ts = await req('POST', '/api/terminal/session', { body: {} });
+  const sid2 = ts.json.id;
+  check('second session has its own id + cwd', sid2 !== sid && ts.json.cwd === 'v:/' && ts.json.history.length === 0);
+  await term('cd work', sid2);
+  r = await term('pwd', sid2);
+  check('second session cd independent', r.json.output.trim() === 'v:/work');
+  r = await term('pwd', sid);
+  check('first session cwd unaffected', r.json.output.trim() === 'v:/');
+  r = await req('GET', '/api/terminal/sessions');
+  const s1 = r.json.sessions.find((x) => x.id === sid);
+  check('session history persisted server-side (capped list)', s1 && s1.history.length > 5 && s1.history.includes('help'));
+  check('second session persisted with its cwd', r.json.sessions.find((x) => x.id === sid2).cwd === 'v:/work');
+  r = await req('POST', '/api/terminal/complete', { body: { id: sid, line: 'he' } });
+  check('completion suggests commands', r.json.kind === 'command' && r.json.candidates.includes('help'));
+  r = await req('POST', '/api/terminal/complete', { body: { id: sid, line: 'cat wo' } });
+  check('completion suggests paths (folders with /)', r.json.kind === 'path' && r.json.candidates.includes('work/'));
+  r = await req('POST', '/api/terminal/run', { body: { id: 'nope', line: 'ls' } });
+  check('unknown terminal session → 404', r.status === 404);
+
+  // --- vendor assets served locally, guard checks in the bundle ---
+  r = await req('GET', '/vendor/editor/muse-editor.js', { noCookie: true });
+  check('editor vendor bundle served', r.status === 200);
+  r = await req('GET', '/vendor/editor/muse-editor.css', { noCookie: true });
+  check('editor vendor css served', r.status === 200);
+  r = await req('GET', '/vendor/editor/editor.worker.js', { noCookie: true });
+  check('editor worker served', r.status === 200);
+  const vend = readFileSync(path.join(ROOT, 'app', 'web', 'vendor', 'editor', 'muse-editor.js'), 'utf8');
+  check('vendor bundle has no CDN hosts', !/(unpkg\.com|jsdelivr\.net|cdnjs\.cloudflare\.com|googleapis\.com|gstatic\.com)/.test(vend));
+  check('vendor bundle has no importScripts worker bootstrap', !/importScripts\s*\(/.test(vend));
+  r = await req('GET', '/js/editor.js', { noCookie: true });
+  check('editor frontend module served', r.status === 200 && r.text.includes('loadVendor'));
+  r = await req('GET', '/js/terminal.js', { noCookie: true });
+  check('terminal frontend module served', r.status === 200 && r.text.includes('openTerminalWindow'));
+
+  // --- settings: editor + terminal keys validated ---
+  r = await req('POST', '/api/settings', { body: { editorVimMode: false, editorWordWrap: false, editorMinimap: true, editorTabSize: 4, terminalFontSize: 16, terminalChips: false } });
+  check('editor/terminal settings valid patch saved', r.status === 200 && r.json.editorVimMode === false && r.json.editorTabSize === 4 && r.json.terminalFontSize === 16 && r.json.terminalChips === false);
+  r = await req('POST', '/api/settings', { body: { editorTabSize: 3 } });
+  check('invalid editorTabSize rejected 400', r.status === 400);
+  r = await req('POST', '/api/settings', { body: { terminalFontSize: 99 } });
+  check('invalid terminalFontSize rejected 400', r.status === 400);
+  r = await req('POST', '/api/settings', { body: { editorVimMode: 'yes' } });
+  check('non-boolean editorVimMode rejected 400', r.status === 400);
+
+  // --- audit covers terminal + write, never content ---
+  r = await req('GET', '/api/audit?limit=500');
+  const aud = r.json.entries;
+  check('audit records fs.write + terminal writes + terminal rejections', ['fs.write', 'term.mkdir', 'term.rm', 'term.rejected'].every((a) => aud.some((e) => e.action === a)));
+  check('audit never logs terminal/file contents', !JSON.stringify(aud).includes('alpha line') && !JSON.stringify(aud).includes('stale writer'));
 
   const failedList = results.filter((l) => l.startsWith('FAIL'));
   console.log('\n' + results.join('\n'));

@@ -1,6 +1,7 @@
 // Virtual workspace store: logical paths under v:/ mapped to DATA_DIR/workspace.
 // All path handling is server-side; no symlinks are created or followed.
 import { promises as fs } from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { DATA_DIR } from './config.mjs';
 import { HttpError } from './util.mjs';
@@ -385,4 +386,61 @@ export async function checkUploadTarget(dirVpath, name, mode) {
   if (mode === 'cancel') return { cancelled: true };
   if (mode === 'replace' && existing.isDirectory()) throw new HttpError(409, 'cannot replace a folder — choose Keep both');
   return { ok: true };
+}
+
+// ---- text write (editor saves) with version check ----
+export async function writeTextEntry(vpath, content, { baseVersion, force = false, create = false } = {}) {
+  const segs = parseVPath(vpath);
+  if (!segs.length) throw new HttpError(400, 'cannot write to the workspace root');
+  validateName(segs[segs.length - 1]);
+  const parentAbs = absPath(segs.slice(0, -1));
+  await requireDir(parentAbs);
+  const abs = absPath(segs);
+  const st = await lstatOrNull(abs);
+  if (st && st.isSymbolicLink()) throw new HttpError(400, 'symlinks are not supported');
+  if (st && st.isDirectory()) throw new HttpError(400, 'is a folder');
+  const currentVersion = getVersion(vpath);
+  if (!st) {
+    if (!create) throw new HttpError(404, 'not found');
+  } else if (!force) {
+    if (baseVersion === undefined || baseVersion === null) throw new HttpError(400, 'baseVersion is required');
+    if (Number(baseVersion) !== currentVersion) {
+      throw new HttpError(409, 'version conflict', { conflict: true, currentVersion, currentSize: st.size });
+    }
+  }
+  const tmp = abs + '.muse-tmp-' + crypto.randomBytes(4).toString('hex');
+  await fs.writeFile(tmp, content, { mode: 0o644 });
+  await fs.rename(tmp, abs);
+  let v;
+  if (st) v = bumpVersion(vpath);
+  else { meta.versions[vpath] = 1; await saveMeta(); v = 1; }
+  return { ...(await statEntry(vpath)), version: v };
+}
+
+// ---- trash (soft delete; Phase 4 surfaces it in the UI) ----
+export async function trashEntry(vpath) {
+  const segs = parseVPath(vpath);
+  if (!segs.length) throw new HttpError(400, 'cannot trash the workspace root');
+  const abs = absPath(segs);
+  const st = await lstatOrNull(abs);
+  if (!st || st.isSymbolicLink()) throw new HttpError(404, 'No such file or directory');
+  const name = segs[segs.length - 1];
+  const id = crypto.randomBytes(6).toString('hex');
+  const tdir = path.join(ROOT, '.muse-trash', id);
+  await fs.mkdir(tdir, { recursive: true, mode: 0o700 });
+  await fs.rename(abs, path.join(tdir, name));
+  const metaOut = { id, name, originalPath: vpathOf(segs), type: st.isDirectory() ? 'folder' : 'file', size: st.isDirectory() ? 0 : st.size, deletedAt: new Date().toISOString() };
+  await fs.writeFile(path.join(tdir, 'meta.json'), JSON.stringify(metaOut), { mode: 0o600 });
+  return metaOut;
+}
+
+export async function listTrash() {
+  const base = path.join(ROOT, '.muse-trash');
+  let ids = [];
+  try { ids = await fs.readdir(base); } catch { return []; }
+  const out = [];
+  for (const id of ids) {
+    try { out.push(JSON.parse(await fs.readFile(path.join(base, id, 'meta.json'), 'utf8'))); } catch { /* skip */ }
+  }
+  return out;
 }
