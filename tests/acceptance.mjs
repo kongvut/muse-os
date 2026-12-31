@@ -419,6 +419,21 @@ async function main() {
   check('app/web source has no external http(s) URLs (vendor excluded)', urlHits.length === 0, urlHits.slice(0, 3).join('; '));
   r = await req('GET', '/js/terminal.js', { noCookie: true });
   check('terminal frontend module served', r.status === 200 && r.text.includes('openTerminalWindow'));
+  // --- Phase 2 visual-pass source guards ---
+  const termSrc = r.text;
+  const ansiCodes = [30, 31, 32, 33, 34, 35, 36, 37, 90, 91, 92, 93, 94, 95, 96, 97];
+  check('terminal renders segmented prompt + full ANSI 30-37/90-97 palette', ['tp-user', 'tp-host', 'tp-path'].every((c) => termSrc.includes(c)) && ansiCodes.every((n) => new RegExp(`\\b${n}:\\s*'#[0-9A-Fa-f]{6}'`).test(termSrc)));
+  r = await req('GET', '/js/editor.js', { noCookie: true });
+  const edSrc = r.text;
+  const edTokens = ['comment', 'keyword', 'string', 'number', 'type', 'function', 'tag', 'attribute.name', 'regexp', 'operator', 'delimiter', 'invalid'];
+  const edChrome = ['editorSuggestWidget.background', 'editorHoverWidget.background', 'scrollbarSlider.background', 'editorOverviewRuler.findMatchForeground', 'editorIndentGuide.background1', 'editorBracketMatch.background', 'minimapSlider.background', 'diffEditor.insertedTextBackground'];
+  check('editor themes define token + chrome rules for both palettes',
+    ['muse-light', 'muse-dark'].every((n) => edSrc.includes(`'${n}'`)) &&
+    edTokens.every((t) => edSrc.includes(`rule('${t}'`)) &&
+    edChrome.every((c) => edSrc.includes(c)));
+  r = await req('GET', '/js/main.js', { noCookie: true });
+  const mainSrc = r.text;
+  check('desktop icons auto-fit short viewports (rows clamp + debounced resize, saved layout untouched)', mainSrc.includes('function defaultRows()') && mainSrc.includes('ICON_MIN_ROWS') && mainSrc.includes('ICON_MAX_ROWS') && /addEventListener\('resize'/.test(mainSrc) && mainSrc.includes('iconResizeTimer'));
 
   // --- settings: editor + terminal keys validated ---
   r = await req('POST', '/api/settings', { body: { editorVimMode: false, editorWordWrap: false, editorMinimap: true, editorTabSize: 4, terminalFontSize: 16, terminalChips: false } });

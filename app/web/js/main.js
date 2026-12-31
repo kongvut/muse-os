@@ -103,6 +103,14 @@ async function initShell() {
     initWM($('#windows'));
     window.addEventListener('wm:change', () => { renderDock(); scheduleLayoutSave(); });
     window.addEventListener('muse:layout', scheduleLayoutSave);
+    window.addEventListener('resize', () => {
+      clearTimeout(iconResizeTimer);
+      iconResizeTimer = setTimeout(() => {
+        if (!ctx) return;
+        // Only unsaved (default-positioned) icons move; saved layout.json positions are re-applied as-is.
+        if (defaultRows() !== lastDefaultRows) renderIcons();
+      }, 150);
+    });
     initChrome();
     shellReady = true;
   }
@@ -128,12 +136,27 @@ async function updateSettings(patch) {
 }
 
 // ---------- desktop icons ----------
+const ICON_STEP = 104;
+const ICON_MIN_ROWS = 3;
+const ICON_MAX_ROWS = 5;
+let lastDefaultRows = null;
+let iconResizeTimer = null;
+
 function setIconPos(el, x, y) { el.style.left = `${x}px`; el.style.top = `${y}px`; el.dataset.x = String(x); el.dataset.y = String(y); }
 
-function defaultIconPos(i) { return { x: 22 + Math.floor(i / 5) * 104, y: 70 + (i % 5) * 104 }; }
+function defaultRows() {
+  const fit = Math.floor((window.innerHeight - 200) / ICON_STEP);
+  return Math.max(ICON_MIN_ROWS, Math.min(ICON_MAX_ROWS, fit));
+}
+
+function defaultIconPos(i) {
+  const rows = defaultRows();
+  return { x: 22 + Math.floor(i / rows) * ICON_STEP, y: 70 + (i % rows) * ICON_STEP };
+}
 
 function renderIcons() {
   const host = $('#desk-icons');
+  lastDefaultRows = defaultRows();
   host.replaceChildren();
   APPS.forEach((app, i) => {
     const pos = (ctx.layout.iconPositions && ctx.layout.iconPositions[app.id]) || defaultIconPos(i);

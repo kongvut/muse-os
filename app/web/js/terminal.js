@@ -10,10 +10,33 @@ const CHIPS = ['help', 'ls -l', 'pwd', 'tree', 'df -h', 'quota', 'status', 'clea
 const isMobile = () => window.matchMedia('(max-width: 719px)').matches;
 const settingsOf = () => (window.__museCtx && window.__museCtx.settings) || {};
 
+// Warm-cocoa terminal palette; every colour is >= 4.5:1 on #1E1813 (see docs/CONFORMANCE.md).
 const ANSI = {
-  30: '#3a3330', 31: '#ff9b8a', 32: '#9fd6a6', 33: '#ffd28a', 34: '#8ec5ff', 35: '#d6b3ff', 36: '#8fe0e0', 37: '#f4ebdd',
-  90: '#8a7f76', 91: '#ffb3a5', 92: '#b5e3bb', 93: '#ffe0aa', 94: '#a8d2ff',
+  30: '#9A8B7B', 31: '#FF9B8A', 32: '#A6DBAE', 33: '#FFD28A', 34: '#8EC5FF', 35: '#D8B4FF', 36: '#93E3E0', 37: '#F4EBDD',
+  90: '#B9A994', 91: '#FFB3A5', 92: '#B9E6BF', 93: '#FFE2B0', 94: '#A8D2FF', 95: '#E7C8FF', 96: '#A8ECEA', 97: '#FFF8EE',
 };
+
+function promptParts(prompt) {
+  const s = String(prompt || '');
+  const at = s.indexOf('@');
+  const colon = at > 0 ? s.indexOf(':', at + 1) : -1;
+  if (!s.endsWith('$ ') || at <= 0 || colon < 0) return null;
+  return { user: s.slice(0, at), host: s.slice(at + 1, colon), path: s.slice(colon + 1, -2) };
+}
+
+function renderPrompt(el, prompt) {
+  el.className = 'term-prompt';
+  el.replaceChildren();
+  const seg = promptParts(prompt);
+  if (!seg) { el.textContent = prompt || ''; return; }
+  const add = (cls, text) => {
+    const span = document.createElement('span');
+    span.className = cls; span.textContent = text;
+    el.appendChild(span);
+  };
+  add('tp-user', seg.user); add('tp-at', '@'); add('tp-host', seg.host);
+  add('tp-colon', ':'); add('tp-path', seg.path); add('tp-dollar', '$'); add('tp-tail', ' ');
+}
 
 function ansiToFragment(text) {
   const frag = document.createDocumentFragment();
@@ -97,13 +120,13 @@ export function openSessionWindow(session, opts = {}) {
   function echoLine(prompt, line) {
     const div = document.createElement('div');
     div.className = 'term-echo';
-    const p = document.createElement('span'); p.className = 'term-prompt'; p.textContent = prompt;
+    const p = document.createElement('span'); renderPrompt(p, prompt);
     const c = document.createElement('span'); c.className = 'term-cmd'; c.textContent = line;
     div.append(p, c);
     outEl.appendChild(div);
     scrollBottom();
   }
-  function setPrompt(p) { st.prompt = p; promptEl.textContent = p; }
+  function setPrompt(p) { st.prompt = p; renderPrompt(promptEl, p); }
   function refocus() {
     if (st.closed) return;
     if (isMobile()) { /* on mobile do not force the keyboard up; focus only after the owner taps */ if (document.activeElement === input) input.focus(); return; }
@@ -218,7 +241,7 @@ export function openSessionWindow(session, opts = {}) {
   addBtn.addEventListener('click', () => openNewTerminalSession());
   chipsEl.appendChild(addBtn);
   const closeBtn = document.createElement('button');
-  closeBtn.type = 'button'; closeBtn.className = 'term-chip'; closeBtn.textContent = '× session';
+  closeBtn.type = 'button'; closeBtn.className = 'term-chip term-chip-close'; closeBtn.textContent = '× session';
   closeBtn.title = 'Close this session (removes its command history)';
   closeBtn.addEventListener('click', async () => {
     if (st.history.length) {

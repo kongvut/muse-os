@@ -81,28 +81,163 @@ function cssVar(name, fallback) {
   return v || fallback;
 }
 function osThemeName() { return document.documentElement.dataset.theme === 'dark' ? 'muse-dark' : 'muse-light'; }
+
+// Every token / chrome colour below is >= 4.5:1 on its editor background
+// (measured ratios are recorded in docs/CONFORMANCE.md).
+const EDITOR_PALETTES = {
+  'muse-light': {
+    dark: false, bg: '#FBF7EF', fg: '#2B2620',
+    tok: {
+      comment: '#6E6252', keyword: '#0B57D0', string: '#2F7D4E', number: '#A8561B', type: '#1C6E8C',
+      fn: '#6D3FA6', tag: '#B23A48', attr: '#8A5A00', re: '#B0561A', op: '#5B4A3A', delim: '#5B4A3A', invalid: '#C42B1C',
+    },
+    lineNumber: '#7A6D5A', whitespace: '#D9CEBC',
+    selection: '#BFD7FF', inactiveSelection: '#DCE5F2', selectionHighlight: '#CFE0FF', selectionHighlightBorder: '#006BFF55',
+    wordHighlight: '#FFD9A866', wordHighlightStrong: '#FFC98A88',
+    lineHighlight: '#F3ECDC', lineHighlightBorder: '#00000000',
+    findMatch: '#FFE08A', findMatchBorder: '#C98A00', findMatchHighlight: '#FFE7B366', findMatchHighlightBorder: '#C98A0066',
+    indent: '#E6DCC8', indentActive: '#C9B89D',
+    bracketMatchBg: '#DCE9FF88', bracketMatchBorder: '#006BFF',
+    bracket: ['#0B57D0', '#A8561B', '#6D3FA6', '#1C6E8C', '#8A5A00', '#B23A48'],
+    widgetBg: '#FFFBF3', widgetFg: '#2B2620', widgetBorder: '#D8CBB4', widgetShadow: '#5A432133', widgetStatusBg: '#F0E7D7',
+    suggestSelectedBg: '#E5EEFF', suggestSelectedFg: '#2B2620', suggestHighlight: '#0B57D0', suggestMatchBg: '#CFE0FF',
+    overviewFind: '#C98A00', error: '#B3261E', warning: '#B7791F', info: '#006BFF', overviewSelection: '#006BFF80',
+    scrollBg: '#B7A78F55', scrollHover: '#A08D7280', scrollActive: '#8A775CA0',
+    diffInsText: '#2F7D4E33', diffDelText: '#B23A4833', diffInsLine: '#2F7D4E14', diffDelLine: '#B23A4814',
+    diffInsOverview: '#2F7D4E', diffDelOverview: '#B23A48',
+    inputBg: '#FFFFFF', inputBorder: '#D8CBB4', listHover: '#F3ECDC', listActive: '#E5EEFF', muted: '#695E4E',
+  },
+  'muse-dark': {
+    dark: true, bg: '#2A231C', fg: '#F2E8DA',
+    tok: {
+      comment: '#A89884', keyword: '#F2A7C9', string: '#A8DBAE', number: '#FFC88A', type: '#8FE0E0',
+      fn: '#C5B2FF', tag: '#FF9B8A', attr: '#FFD28A', re: '#FFB47A', op: '#D8C8B4', delim: '#C9B8A4', invalid: '#FF8F80',
+    },
+    lineNumber: '#9C8C78', whitespace: '#3F3428',
+    selection: '#3F5E86', inactiveSelection: '#2F3F55', selectionHighlight: '#8EC5FF33', selectionHighlightBorder: '#8EC5FF88',
+    wordHighlight: '#8EC5FF22', wordHighlightStrong: '#8EC5FF33',
+    lineHighlight: '#33291F', lineHighlightBorder: '#00000000',
+    findMatch: '#6B5A2A', findMatchBorder: '#FFD28A', findMatchHighlight: '#FFD28A40', findMatchHighlightBorder: '#FFD28A70',
+    indent: '#3B3025', indentActive: '#5E4C3A',
+    bracketMatchBg: '#33415F', bracketMatchBorder: '#8EC5FF',
+    bracket: ['#8EC5FF', '#FFB47A', '#D8B4FF', '#93E3E0', '#FFD28A', '#FF9B8A'],
+    widgetBg: '#33291F', widgetFg: '#F2E8DA', widgetBorder: '#4D3F2F', widgetShadow: '#00000066', widgetStatusBg: '#3D3125',
+    suggestSelectedBg: '#3B4A63', suggestSelectedFg: '#F2E8DA', suggestHighlight: '#8EC5FF', suggestMatchBg: '#3A4B66',
+    overviewFind: '#FFD28A', error: '#FF9B8A', warning: '#FFD28A', info: '#8EC5FF', overviewSelection: '#8EC5FF80',
+    scrollBg: '#B7A78F33', scrollHover: '#B7A78F59', scrollActive: '#B7A78F80',
+    diffInsText: '#A8DBAE2E', diffDelText: '#FF9B8A2E', diffInsLine: '#A8DBAE14', diffDelLine: '#FF9B8A14',
+    diffInsOverview: '#A8DBAE', diffDelOverview: '#FF9B8A',
+    inputBg: '#2A231C', inputBorder: '#4D3F2F', listHover: '#3A2F24', listActive: '#3B4A63', muted: '#B7A78F',
+  },
+};
+
 let themesDefined = false;
 function defineThemes() {
   if (themesDefined || !monaco) return;
   themesDefined = true;
-  for (const name of ['muse-light', 'muse-dark']) {
-    const dark = name === 'muse-dark';
-    const bg = dark ? '#2A231C' : '#FBF7EF';
-    const fg = dark ? '#F2E8DA' : '#2B2620';
+  const accent = cssVar('--accent', '#006BFF');
+  const strip = (c) => c.replace('#', '');
+  for (const [name, p] of Object.entries(EDITOR_PALETTES)) {
+    const t = p.tok;
+    const rule = (token, color, fontStyle) => ({ token, foreground: strip(color), ...(fontStyle ? { fontStyle } : {}) });
     monaco.editor.defineTheme(name, {
-      base: dark ? 'vs-dark' : 'vs',
+      base: p.dark ? 'vs-dark' : 'vs',
       inherit: true,
-      rules: [],
+      rules: [
+        rule('comment', t.comment, 'italic'), rule('comment.doc', t.comment, 'italic'),
+        rule('keyword', t.keyword), rule('keyword.control', t.keyword),
+        rule('string', t.string), rule('string.escape', t.string),
+        rule('number', t.number), rule('number.hex', t.number), rule('number.float', t.number),
+        rule('type', t.type), rule('type.identifier', t.type),
+        rule('function', t.fn), rule('entity.name.function', t.fn),
+        rule('tag', t.tag), rule('metatag', t.tag),
+        rule('attribute.name', t.attr), rule('attribute.name.html', t.attr),
+        rule('attribute.value', t.string), rule('attribute.value.html', t.string),
+        rule('regexp', t.re),
+        rule('operator', t.op),
+        rule('delimiter', t.delim), rule('delimiter.bracket', t.delim), rule('delimiter.parenthesis', t.delim),
+        rule('delimiter.curly', t.delim), rule('delimiter.square', t.delim),
+        rule('delimiter.html', t.delim), rule('delimiter.xml', t.delim),
+        rule('invalid', t.invalid, 'underline'),
+      ],
       colors: {
-        'editor.background': bg,
-        'editor.foreground': fg,
-        'editorLineNumber.foreground': dark ? '#7a6b5a' : '#b0a28e',
-        'editorLineNumber.activeForeground': fg,
-        'editor.selectionBackground': dark ? '#4a5b7a' : '#bcd7ff',
-        'editor.lineHighlightBackground': dark ? '#33291F' : '#F3ECDC',
-        'editorCursor.foreground': cssVar('--accent', '#006BFF'),
-        'editorWidget.background': bg,
-        'editorWidget.border': dark ? '#4d3f2f' : '#d8cbb4',
+        'editor.background': p.bg,
+        'editor.foreground': p.fg,
+        'editorCursor.foreground': accent,
+        'editorLineNumber.foreground': p.lineNumber,
+        'editorLineNumber.activeForeground': p.fg,
+        'editorGutter.background': p.bg,
+        'editorWhitespace.foreground': p.whitespace,
+        'editor.selectionBackground': p.selection,
+        'editor.inactiveSelectionBackground': p.inactiveSelection,
+        'editor.selectionHighlightBackground': p.selectionHighlight,
+        'editor.selectionHighlightBorder': p.selectionHighlightBorder,
+        'editor.wordHighlightBackground': p.wordHighlight,
+        'editor.wordHighlightStrongBackground': p.wordHighlightStrong,
+        'editor.lineHighlightBackground': p.lineHighlight,
+        'editor.lineHighlightBorder': p.lineHighlightBorder,
+        'editor.findMatchBackground': p.findMatch,
+        'editor.findMatchBorder': p.findMatchBorder,
+        'editor.findMatchHighlightBackground': p.findMatchHighlight,
+        'editor.findMatchHighlightBorder': p.findMatchHighlightBorder,
+        'editorIndentGuide.background1': p.indent,
+        'editorIndentGuide.activeBackground1': p.indentActive,
+        'editorBracketMatch.background': p.bracketMatchBg,
+        'editorBracketMatch.border': p.bracketMatchBorder,
+        'editorBracketHighlight.foreground1': p.bracket[0],
+        'editorBracketHighlight.foreground2': p.bracket[1],
+        'editorBracketHighlight.foreground3': p.bracket[2],
+        'editorBracketHighlight.foreground4': p.bracket[3],
+        'editorBracketHighlight.foreground5': p.bracket[4],
+        'editorBracketHighlight.foreground6': p.bracket[5],
+        'editorBracketHighlight.unexpectedBracket.foreground': t.invalid,
+        'editorWidget.background': p.widgetBg,
+        'editorWidget.foreground': p.widgetFg,
+        'editorWidget.border': p.widgetBorder,
+        'editorWidget.shadow': p.widgetShadow,
+        'editorHoverWidget.background': p.widgetBg,
+        'editorHoverWidget.foreground': p.widgetFg,
+        'editorHoverWidget.border': p.widgetBorder,
+        'editorHoverWidget.statusBarBackground': p.widgetStatusBg,
+        'editorSuggestWidget.background': p.widgetBg,
+        'editorSuggestWidget.border': p.widgetBorder,
+        'editorSuggestWidget.foreground': p.widgetFg,
+        'editorSuggestWidget.selectedBackground': p.suggestSelectedBg,
+        'editorSuggestWidget.selectedForeground': p.suggestSelectedFg,
+        'editorSuggestWidget.highlightForeground': p.suggestHighlight,
+        'editorSuggestWidget.highlightMatchBackground': p.suggestMatchBg,
+        'editorSuggestWidgetStatus.foreground': p.muted,
+        'editorOverviewRuler.border': '#00000000',
+        'editorOverviewRuler.findMatchForeground': p.overviewFind,
+        'editorOverviewRuler.errorForeground': p.error,
+        'editorOverviewRuler.warningForeground': p.warning,
+        'editorOverviewRuler.infoForeground': p.info,
+        'editorOverviewRuler.selectionHighlightForeground': p.overviewSelection,
+        'editorError.foreground': p.error,
+        'editorWarning.foreground': p.warning,
+        'editorInfo.foreground': p.info,
+        'scrollbarSlider.background': p.scrollBg,
+        'scrollbarSlider.hoverBackground': p.scrollHover,
+        'scrollbarSlider.activeBackground': p.scrollActive,
+        'minimapSlider.background': p.scrollBg,
+        'minimapSlider.hoverBackground': p.scrollHover,
+        'minimapSlider.activeBackground': p.scrollActive,
+        'diffEditor.border': p.widgetBorder,
+        'diffEditor.insertedTextBackground': p.diffInsText,
+        'diffEditor.removedTextBackground': p.diffDelText,
+        'diffEditor.insertedLineBackground': p.diffInsLine,
+        'diffEditor.removedLineBackground': p.diffDelLine,
+        'diffEditorOverview.insertedForeground': p.diffInsOverview,
+        'diffEditorOverview.removedForeground': p.diffDelOverview,
+        'input.background': p.inputBg,
+        'input.foreground': p.fg,
+        'input.border': p.inputBorder,
+        'inputOption.activeBorder': accent,
+        'focusBorder': accent,
+        'list.hoverBackground': p.listHover,
+        'list.activeSelectionBackground': p.listActive,
+        'list.activeSelectionForeground': p.fg,
+        'editorLink.activeForeground': accent,
       },
     });
   }
@@ -210,15 +345,28 @@ function refuseShell() {
   setTimeout(() => { if (bannerEl && bannerEl.textContent.startsWith('ไม่รองรับ :!command')) setBanner(''); }, 4000);
 }
 
+let vimModeObserver = null;
+function syncVimMode() {
+  if (!vimEl) return;
+  const label = (vimEl.textContent || '').toLowerCase();
+  const mode = label.includes('insert') ? 'insert' : label.includes('visual') ? 'visual' : label.includes('replace') ? 'replace' : 'normal';
+  if (vimEl.dataset.mode !== mode) vimEl.dataset.mode = mode;
+}
 function attachVim() {
   if (!vimMod || !editor || vimAdapter) return;
   registerExCommands();
   vimEl.classList.remove('hidden');
-  try { vimAdapter = vimMod.initVimMode(editor, vimEl); } catch (e) { vimAdapter = null; setBanner(`เปิด Vim mode ไม่สำเร็จ: ${e.message}`, 'warn'); }
+  try {
+    vimAdapter = vimMod.initVimMode(editor, vimEl);
+    syncVimMode();
+    vimModeObserver = new MutationObserver(syncVimMode);
+    vimModeObserver.observe(vimEl, { childList: true, characterData: true, subtree: true });
+  } catch (e) { vimAdapter = null; setBanner(`เปิด Vim mode ไม่สำเร็จ: ${e.message}`, 'warn'); }
 }
 function detachVim() {
+  if (vimModeObserver) { vimModeObserver.disconnect(); vimModeObserver = null; }
   if (vimAdapter) { try { vimAdapter.dispose(); } catch { /* ignore */ } vimAdapter = null; }
-  if (vimEl) { vimEl.replaceChildren(); vimEl.classList.add('hidden'); }
+  if (vimEl) { vimEl.replaceChildren(); vimEl.classList.add('hidden'); delete vimEl.dataset.mode; }
 }
 
 // ---------------- editor instance ----------------

@@ -28,7 +28,7 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   195-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   198-check harness: launch temp instance, exercise actions + security
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -283,9 +283,55 @@ the wallpaper pixel underneath; the ratios above are worst-case composites, not 
 samples. Colour tokens/surfaces were not changed in the later icon + `cream` wallpaper
 revision, so these measured ratios still apply.
 
+## Visual design pass — Phase 2 (Terminal, Editor, short-viewport icons)
+
+Owner-directed visual polish for the Terminal and Editor plus a shell layout fix; behaviour,
+allowlist, keymaps, Vim ex commands, save/conflict logic, settings keys and registry ids are
+unchanged.
+
+- **Short-viewport desktop icons**: default (unsaved) placement computes rows per column as
+  `clamp(3, floor((innerHeight - 200) / 104), 5)` and overflows into the next column; a
+  debounced (150 ms) resize listener re-renders only when the row count changes. Icons with a
+  saved position in `layout.json` are re-applied as-is and never moved.
+- **Terminal** (still dark cocoa `#1E1813` in both themes): prompt is rendered as segments —
+  user `#8EC5FF`, host `#FFB47A`, path `#FFE4BF`, `$` separator `#FF9F5A`, `@`/`:` muted
+  `#B8A48E`. Full ANSI 30-37/90-97 palette, error block `#FF9B8A` on a 9% tint + 2 px left
+  rule, dim `#B3A28C`, caret `#FF9F5A`, selection `#3F5E86`; 7 px block spacing; native
+  `scrollbar-color` + WebKit scrollbar styling; chip row restyled (`+ session` peach,
+  `× session` rose), mobile key row touch targets 44×40 px minimum. The terminal input keeps
+  `outline: none` (caret shows focus); every chip/key keeps a visible focus ring.
+- **Editor**: `muse-light` / `muse-dark` define real token rules (comment, keyword, string,
+  number, type, function, tag, attribute, regexp, operator, delimiter, invalid) plus chrome
+  colours (selection/inactive selection/highlight, line highlight, find/suggest/hover widgets,
+  overview ruler, scrollbars, minimap slider, indent guides, bracket matching and bracket
+  pairs, diff colours, input/list states). Tabs strip, status bar, banners, empty state,
+  focus rings, close-button hover and dirty dot align with the shell; Vim status bar is a
+  monospace mode badge (NORMAL/INSERT/VISUAL/REPLACE colours) driven by a MutationObserver
+  on monaco-vim's status element (`data-mode` attribute — monaco-vim ships no mode classes).
+  Mobile ≤719 px keeps tabs on one row, 28×28 close targets, 32 px "+" and a compact status bar.
+- **Contrast (measured live in the running app; palette calculation for unused pairs)**:
+  - Terminal on `#1E1813`: prompt user 9.69, `@`/`:` 7.31, host 10.09, path 14.31, `$` 8.67;
+    normal 14.87, dim 7.08, error (composited over its 9% tint) 7.34, chip 13.61, `+ session`
+    10.10, `× session` 11.00; selection `#F4EBDD` / `#3F5E86` 5.63; ANSI 30-37/90-97:
+    5.32, 8.62, 11.18, 12.41, 9.69, 9.95, 11.97, 14.87, 7.67, 10.24, 12.66, 14.02, 11.15,
+    11.80, 13.26, 16.66.
+  - Editor tokens — light on `#FBF7EF`: plain 14.03, comment 5.56, keyword 5.98, string 4.72,
+    number 4.90, type 5.37, function 6.75, tag 5.47, attribute 5.55, regexp 4.69, operator/
+    delimiter 7.91, invalid 5.30. Dark on `#2A231C`: plain 12.78, comment 5.52, keyword 8.22,
+    string 9.89, number 10.24, type 10.26, function 8.25, tag 7.60, attribute 10.95, regexp
+    8.90, operator 9.47, delimiter 8.02, invalid 7.00.
+  - Live probes confirmed representative DOM pairs (light keyword 5.98 / string 4.72 / number
+    4.90 / regexp 4.69 / operator 7.91; dark keyword 8.22 / string 9.89 / number 10.24 /
+    regexp 8.90 / operator+delimiter 8.02), status-bar muted 5.17 light / 6.05 dark and Vim
+    badges white on NORMAL `#006BFF` 4.62, INSERT `#1B7F5C` 4.96, VISUAL `#6B3FA6` 7.27,
+    REPLACE `#B3261E` 6.54. Shell palette ratios above are unchanged.
+- **Disclosures**: no new dependencies/assets/CDN/URLs; only visual code, CSS, three harness
+  source guards and docs changed. The Vim status mode attribute is visual-only; monaco-vim
+  document/ex-command behaviour is untouched. Terminal stays dark in both themes by design.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **195/195**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **198/198**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -299,7 +345,9 @@ revision, so these measured ratios still apply.
   wallpapers served as local SVG (no external refs, failing filenames reported), app/web
   source URL gate clean (vendor excluded, exact SVG/XLink xmlns allowlist; proven to fire on
   a scratch CDN href while namespace-only markup stays clean), editor frontend source guard
-  for a same-origin Monaco Worker (execution is browser-verified below).
+  for a same-origin Monaco Worker (execution is browser-verified below), and Phase 2 source
+  guards for the segmented terminal prompt + full ANSI palette, editor token/chrome rules
+  for both palettes, and the auto-fit icon rows + debounced resize.
 - **Browser-verified** (headless Chromium, desktop, dark theme; all earlier steps re-passed):
   - Files: Delete key trashes selection → toast with **เลิกทำ** button restores it; Trash badge
     appears after refresh (1 · "1 รายการ · 24 B"); Trash view lists items with scope text and
@@ -364,7 +412,25 @@ revision, so these measured ratios still apply.
   rendered SVG boxes 56 px desktop / 38 px dock / 46 px launcher; mobile document
   scrollWidth 390/390 with per-element overflow sweep clean, status-summary gap 6 px above
   the dock; zero console errors/warnings on a clean load; `node tests/acceptance.mjs`
-  195/195 after the edits (including the 5-wallpaper local-SVG and app/web URL gates).
+  passed after the edits (including the 5-wallpaper local-SVG and app/web URL gates).
+- **Phase 2 visual pass verified in the browser** (headless Chromium, desktop 1280×800 +
+  800×600 and mobile 390×844, light + dark toggled through Settings):
+  - Icons: 800×600 → 2 columns × 3 rows (all bottoms ≤ 375 px); 1280×800 → 5 rows + 1
+    (bottom 583 px); with saved `system` at (400,120), 800×600 ↔ 1280×800 resizes kept the
+    saved position while unsaved icons refit (reload confirmed the layout state).
+  - Terminal: light and dark screenshots after `help`, `ls -l` (blue folder) and rejected
+    `ls | cat` (tinted error block); prompt segment computed colours 8EC5FF / FFB47A /
+    FFE4BF / FF9F5A; input outline none + caret FF9F5A; chip focus ring solid 2 px 8EC5FF;
+    mobile 390: key row 4 buttons 88×40 px, chip row horizontal scroll (654/390), document
+    scrollWidth 390/390.
+  - Editor: light and dark screenshots with demo.js + notes.md tabs and Vim status badge
+    (--NORMAL--); the mode observer produced `data-mode` insert/visual with computed badge
+    colours rgb(27,127,92) / rgb(107,63,166); dirty dot rgb(255,159,90) + title bullet, undo
+    cleared both; `:!ls` still shows the warn banner (refused shell unchanged); mobile 390:
+    tabs strip one row (scrollWidth 390 = clientWidth 390), close targets 28×28, status bar
+    30 px, document width 390; reduced-motion emulation gives 0 s transitions on tabs/chips/
+    windows; tab focus ring solid 2 px accent offset -2 px; zero console errors/warnings on
+    a clean load; mobile terminal/editor screenshots captured in both themes.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
   a real display), playback with real media files and a browser with codecs, large ZIP export
