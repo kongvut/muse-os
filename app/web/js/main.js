@@ -1,0 +1,284 @@
+// Muse OS shell: lock screen, desktop, icons, dock, launcher, clock, status summary.
+import { api } from './api.js';
+import { initWM, allWindows } from './wm.js';
+import { openFilesWindow } from './files.js';
+import { openSettingsWindow } from './settings.js';
+import { appArt } from './icons.js';
+import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
+
+const $ = (s) => document.querySelector(s);
+
+let ctx = null;
+let shellReady = false;
+
+const APPS = [
+  { id: 'files', name: 'ไฟล์', open: () => openFilesWindow('v:/') },
+  { id: 'settings', name: 'ตั้งค่า', open: () => openSettingsWindow(ctx) },
+  { id: 'preview', name: 'ดูตัวอย่าง', open: () => toast('-open ดูตัวอย่าง: เปิดไฟล์จากแอปไฟล์ (ดับเบิลคลิก)') },
+];
+const appById = (id) => APPS.find((a) => a.id === id);
+
+async function boot() {
+  let owner = false;
+  try { owner = (await api('/api/session')).owner; } catch { owner = false; }
+  if (!owner) return showLock();
+  await initShell();
+}
+
+function showLock() {
+  $('#lock').classList.remove('hidden');
+  $('#desktop').classList.add('hidden');
+  const form = $('#lock-form');
+  const input = $('#lock-pass');
+  const errEl = $('#lock-error');
+  errEl.textContent = '';
+  if (!form._wired) {
+    form._wired = true;
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      errEl.textContent = '';
+      try {
+        await api('/api/login', { method: 'POST', body: { passphrase: input.value } });
+        input.value = '';
+        $('#lock').classList.add('hidden');
+        await initShell();
+      } catch (e) {
+        errEl.textContent = e.message === 'wrong passphrase' ? 'passphrase ไม่ถูกต้อง' : (e.message || 'เข้าสู่ระบบไม่สำเร็จ');
+      }
+    });
+  }
+  setTimeout(() => input.focus(), 50);
+}
+
+// ---------- settings application ----------
+function resolveTheme(s) {
+  if (s.theme === 'auto') return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return s.theme;
+}
+
+function applySettings(s) {
+  const html = document.documentElement;
+  html.dataset.theme = resolveTheme(s);
+  html.style.setProperty('--accent', s.accentColor);
+  html.style.setProperty('--fs', String(s.fontSizeScale));
+  html.classList.toggle('no-anim', !s.windowAnimations);
+  document.body.classList.toggle('dock-top', s.dockPosition === 'top');
+  const wp = $('#wallpaper');
+  if (wp) wp.style.backgroundImage = `url(/assets/wallpapers/${s.wallpaper}.svg)`;
+}
+
+async function initShell() {
+  const boot = await api('/api/bootstrap');
+  ctx = {
+    config: boot.config, settings: boot.settings, layout: boot.layout, wallpapers: boot.wallpapers, limits: boot.limits,
+    updateSettings(patch) { return updateSettings(patch); },
+    previewSettings(patch) { applySettings({ ...ctx.settings, ...patch }); },
+  };
+  if (!shellReady) {
+    initWM($('#windows'));
+    window.addEventListener('wm:change', renderDock);
+    initChrome();
+    shellReady = true;
+  }
+  applySettings(ctx.settings);
+  $('#lock').classList.add('hidden');
+  $('#desktop').classList.remove('hidden');
+  renderIcons();
+  renderDock();
+  renderLauncher();
+}
+
+async function updateSettings(patch) {
+  try {
+    const next = await api('/api/settings', { method: 'POST', body: patch });
+    ctx.settings = next;
+    applySettings(next);
+    if (window.__refreshSettings) window.__refreshSettings();
+  } catch (e) {
+    toast(`บันทึกการตั้งค่าไม่สำเร็จ: ${e.message}`, { err: true });
+    if (window.__refreshSettings) window.__refreshSettings();
+  }
+}
+
+// ---------- desktop icons ----------
+function setIconPos(el, x, y) { el.style.left = `${x}px`; el.style.top = `${y}px`; el.dataset.x = String(x); el.dataset.y = String(y); }
+
+function defaultIconPos(i) { return { x: 22 + Math.floor(i / 5) * 104, y: 70 + (i % 5) * 104 }; }
+
+function renderIcons() {
+  const host = $('#desk-icons');
+  host.replaceChildren();
+  APPS.forEach((app, i) => {
+    const pos = (ctx.layout.iconPositions && ctx.layout.iconPositions[app.id]) || defaultIconPos(i);
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'desk-icon';
+    el.setAttribute('role', 'listitem');
+    el.dataset.app = app.id;
+    el.innerHTML = `<span class="di-art">${appArt(app.id, 48)}</span><span class="di-label"></span>`;
+    el.querySelector('.di-label').textContent = app.name;
+    setIconPos(el, pos.x, pos.y);
+    let moved = false, dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      dragging = true; moved = false;
+      sx = ev.clientX; sy = ev.clientY; ox = Number(el.dataset.x); oy = Number(el.dataset.y);
+      el.setPointerCapture(ev.pointerId);
+    });
+    el.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+      moved = true;
+      const maxX = Math.max(0, window.innerWidth - 100);
+      const maxY = Math.max(0, window.innerHeight - 120);
+      setIconPos(el, Math.min(maxX, Math.max(0, ox + dx)), Math.min(maxY, Math.max(0, oy + dy)));
+    });
+    const end = async (ev) => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved) {
+        // snap to 16px grid and persist server-side
+        const gx = Math.round(Number(el.dataset.x) / 16) * 16;
+        const gy = Math.round(Number(el.dataset.y) / 16) * 16;
+        setIconPos(el, gx, gy);
+        try {
+          const next = await api('/api/layout', { method: 'POST', body: { iconPositions: { [app.id]: { x: gx, y: gy } } } });
+          ctx.layout = next;
+        } catch (e) { toast(`บันทึกตำแหน่งไม่สำเร็จ: ${e.message}`, { err: true }); }
+      } else if (ev.type === 'pointerup') {
+        app.open();
+      }
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      openMenu([
+        { label: 'เปิด', onClick: () => app.open() },
+        { sep: true },
+        { label: 'ตั้งค่า', onClick: () => appById('settings').open() },
+        { label: 'รีเซ็ตตำแหน่งไอคอนทั้งหมด', onClick: async () => {
+          try { ctx.layout = await api('/api/layout', { method: 'POST', body: { iconPositions: {} } }); renderIcons(); } catch (e) { toast(e.message, { err: true }); }
+        } },
+      ], ev.clientX, ev.clientY);
+    });
+    host.appendChild(el);
+  });
+}
+
+// ---------- dock ----------
+function renderDock() {
+  if (!shellReady || !ctx) return;
+  const dock = $('#dock');
+  dock.replaceChildren();
+  const running = allWindows();
+  const ids = [...new Set([...(ctx.layout.pinnedApps || []), ...running.map((w) => w.appId)])];
+  for (const id of ids) {
+    const app = appById(id);
+    if (!app) continue;
+    const ws = running.filter((w) => w.appId === id);
+    const anyFocused = ws.some((w) => w.el.classList.contains('focused'));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dock-btn dock-app' + (ws.length ? ' running' : '') + (anyFocused ? ' focused' : '');
+    b.setAttribute('aria-label', app.name);
+    b.title = app.name;
+    b.innerHTML = `<span class="di-art">${appArt(id, 32)}</span>`;
+    b.addEventListener('click', () => {
+      const winsList = allWindows().filter((w) => w.appId === id);
+      if (!winsList.length) return app.open();
+      const focusedVisible = winsList.find((w) => w.el.classList.contains('focused') && !w.minimized);
+      if (focusedVisible) return focusedVisible.minimize();
+      const minim = winsList.find((w) => w.minimized);
+      const target = minim || winsList[winsList.length - 1];
+      target.restore(); target.focus();
+    });
+    b.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      const pinned = (ctx.layout.pinnedApps || []).includes(id);
+      openMenu([
+        { label: pinned ? 'ถอดจาก dock' : 'ปักไว้ที่ dock', onClick: async () => {
+          const nextPinned = pinned ? (ctx.layout.pinnedApps || []).filter((x) => x !== id) : [...(ctx.layout.pinnedApps || []), id];
+          try { ctx.layout = await api('/api/layout', { method: 'POST', body: { pinnedApps: nextPinned } }); renderDock(); } catch (e) { toast(e.message, { err: true }); }
+        } },
+        { label: 'ปิดหน้าต่างทั้งหมดของแอปนี้', disabled: !ws.length, onClick: () => {
+          for (const w of allWindows().filter((x) => x.appId === id)) w.close();
+        } },
+      ], ev.clientX, ev.clientY);
+    });
+    dock.appendChild(b);
+  }
+}
+
+// ---------- launcher ----------
+function renderLauncher() {
+  const grid = $('#launcher-grid');
+  grid.replaceChildren();
+  for (const app of APPS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'lapp'; b.dataset.name = app.name.toLowerCase();
+    b.innerHTML = `<span class="di-art">${appArt(app.id, 40)}</span><span class="lapp-name"></span>`;
+    b.querySelector('.lapp-name').textContent = app.name;
+    b.addEventListener('click', () => { closeLauncher(); app.open(); });
+    grid.appendChild(b);
+  }
+}
+
+function openLauncher() {
+  $('#launcher').classList.remove('hidden');
+  const s = $('#launcher-search');
+  s.value = '';
+  filterLauncher('');
+  setTimeout(() => s.focus(), 30);
+}
+function closeLauncher() { $('#launcher').classList.add('hidden'); }
+function filterLauncher(q) {
+  const needle = q.trim().toLowerCase();
+  for (const el of document.querySelectorAll('#launcher-grid .lapp')) {
+    el.style.display = !needle || el.dataset.name.includes(needle) ? '' : 'none';
+  }
+}
+
+// ---------- clock + status summary ----------
+function tickClock() {
+  const now = new Date();
+  const locale = (ctx && ctx.config && ctx.config.locale) || 'th';
+  const loc = locale === 'th' ? 'th-TH' : (locale || undefined);
+  const t = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit' }).format(now);
+  const d = new Intl.DateTimeFormat(loc, { weekday: 'short', day: 'numeric', month: 'short' }).format(now);
+  const te = $('#ss-time'); const de = $('#ss-date');
+  if (te) te.textContent = t;
+  if (de) de.textContent = d;
+}
+
+async function pollStatus() {
+  if (!ctx) return;
+  try {
+    const s = await api('/api/status');
+    const st = s.storage;
+    const pct = st.quotaBytes ? Math.round((st.usedBytes / st.quotaBytes) * 100) : 0;
+    const elStore = $('#ss-storage'); if (elStore) elStore.textContent = `area ${pct}%`;
+    const elCpu = $('#ss-cpu');
+    if (elCpu) { if (s.cpu.percent === null || s.cpu.percent === undefined) elCpu.style.display = 'none'; else elCpu.textContent = `CPU ${Math.round(s.cpu.percent)}%`; }
+    const elMem = $('#ss-mem');
+    if (elMem) { const mp = s.mem.totalBytes ? Math.round((s.mem.usedBytes / s.mem.totalBytes) * 100) : null; if (mp === null) elMem.style.display = 'none'; else elMem.textContent = `RAM ${mp}%`; }
+  } catch { /* keep last values */ }
+}
+
+function initChrome() {
+  $('#launcher-btn').addEventListener('click', () => ($('#launcher').classList.contains('hidden') ? openLauncher() : closeLauncher()));
+  $('#launcher').addEventListener('click', (ev) => { if (ev.target === $('#launcher')) closeLauncher(); });
+  $('#launcher-search').addEventListener('input', (ev) => filterLauncher(ev.target.value));
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') { closeLauncher(); closeMenu(); }
+  });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (ctx) applySettings(ctx.settings); });
+  setInterval(tickClock, 1000);
+  tickClock();
+  setInterval(pollStatus, 30000);
+  pollStatus();
+}
+
+boot();

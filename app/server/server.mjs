@@ -1,0 +1,344 @@
+// Muse OS server: HTTP, owner gate, declared actions, static frontend.
+// Run: node app/server/server.mjs   (uses DATA_DIR/config.json for port/host)
+import http from 'node:http';
+import path from 'node:path';
+import { promises as fs, createReadStream } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { DATA_DIR, ensureConfig, getConfig, publicConfig } from './config.mjs';
+import { audit, readAudit } from './audit.mjs';
+import { attemptLogin, clearCookie, cookieName, ensureAuth, loginCookie, logout, sessionForToken } from './auth.mjs';
+import * as store from './store.mjs';
+import { abortUpload, beginUpload, completeUpload, initUploads, sweepExpired, writeChunk } from './uploads.mjs';
+import { currentSettings, loadSettings, saveSettings, validatePatch, WALLPAPERS } from './settings.mjs';
+import { status } from './status.mjs';
+import { currentLayout, loadLayout, saveLayout, validateLayoutPatch } from './layout.mjs';
+import { HttpError, json, jsonError, parseCookies, readBody, readJson, send } from './util.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = path.join(HERE, '..', 'web');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+};
+
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+
+const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', ico: 'image/x-icon' };
+const TEXT_TYPES = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yml', 'yaml', 'toml', 'ini', 'conf', 'cfg', 'html', 'htm', 'xml', 'css', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'h', 'cpp', 'hpp', 'sql', 'sh', 'bash', 'zsh', 'env', 'svg', 'gitignore', 'editorconfig', 'lock']);
+
+function publicMimeFor(name) {
+  const lower = name.toLowerCase();
+  const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : '';
+  if (ext === 'pdf') return { type: 'application/pdf', inline: true };
+  if (IMG_TYPES[ext]) return { type: IMG_TYPES[ext], inline: true };
+  if (TEXT_TYPES.has(ext)) return { type: 'text/plain; charset=utf-8', inline: true };
+  return { type: 'application/octet-stream', inline: false };
+}
+
+// ---- simple mutating-request rate limiter per IP ----
+const rate = new Map(); // ip -> [timestamps]
+function rateLimited(ip) {
+  const now = Date.now();
+  const arr = (rate.get(ip) || []).filter((t) => now - t < 60_000);
+  arr.push(now);
+  rate.set(ip, arr);
+  return arr.length > 300;
+}
+
+function clientIp(req) {
+  return (req.socket.remoteAddress || '').replace('::ffff:', '') || 'unknown';
+}
+
+function ownerFrom(req) {
+  const cookies = parseCookies(req.headers.cookie || '');
+  const token = cookies[cookieName()];
+  return sessionForToken(token);
+}
+
+const routes = [];
+function route(method, pattern, handler) { routes.push({ method, re: new RegExp('^' + pattern + '$'), handler }); }
+const P = '([^/]+)';
+
+// ---- session / auth ----
+route('GET', '/api/session', async ({ req, res }) => {
+  const s = ownerFrom(req);
+  json(res, 200, { owner: !!s });
+});
+
+route('POST', '/api/login', async ({ req, res }) => {
+  const body = await readJson(req);
+  const ip = clientIp(req);
+  const r = attemptLogin(ip, body.passphrase);
+  if (!r.ok) {
+    await audit({ action: 'auth.login', result: 'rejected', note: r.rateLimited ? 'rate limited' : 'wrong passphrase' });
+    if (r.rateLimited) throw new HttpError(429, 'too many attempts — wait a minute');
+    throw new HttpError(401, 'wrong passphrase');
+  }
+  await audit({ action: 'auth.login', result: 'ok' });
+  json(res, 200, { owner: true }, { 'Set-Cookie': loginCookie(r.token) });
+});
+
+route('POST', '/api/logout', async ({ req, res }) => {
+  const cookies = parseCookies(req.headers.cookie || '');
+  logout(cookies[cookieName()]);
+  json(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() });
+});
+
+// ---- bootstrap / status ----
+route('GET', '/api/bootstrap', async ({ req, res }) => {
+  const c = getConfig();
+  json(res, 200, {
+    config: publicConfig(),
+    settings: currentSettings(),
+    layout: currentLayout(),
+    wallpapers: WALLPAPERS,
+    limits: { maxUploadFileMiB: c.maxUploadFileMiB, maxTextEditMiB: c.maxTextEditMiB },
+  });
+});
+
+route('GET', '/api/status', async ({ req, res }) => {
+  json(res, 200, await status());
+});
+
+// ---- filesystem actions ----
+route('GET', '/api/fs/list', async ({ req, res, url }) => {
+  const p = url.searchParams.get('path') || 'v:/';
+  const q = url.searchParams.get('q') || '';
+  const recursive = url.searchParams.get('recursive') === '1';
+  const sort = url.searchParams.get('sort') || 'name';
+  const order = url.searchParams.get('order') || 'asc';
+  const foldersFirst = url.searchParams.get('foldersFirst') !== '0';
+  const out = await store.listDir(p, { q, recursive, sort, order, foldersFirst });
+  json(res, 200, out);
+});
+
+route('GET', '/api/fs/stat', async ({ req, res, url }) => {
+  json(res, 200, await store.statEntry(url.searchParams.get('path') || 'v:/'));
+});
+
+route('GET', '/api/fs/raw', async ({ req, res, url }) => {
+  const vp = url.searchParams.get('path') || '';
+  const download = url.searchParams.get('download') === '1';
+  const segs = store.parseVPath(vp);
+  const abs = store.absPath(segs);
+  const st = await fs.lstat(abs).catch(() => null);
+  if (!st || st.isSymbolicLink()) throw new HttpError(404, 'not found');
+  if (st.isDirectory()) throw new HttpError(400, 'is a folder');
+  const name = segs[segs.length - 1];
+  const mime = publicMimeFor(name);
+  const headers = {
+    'Content-Type': mime.type,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=0, must-revalidate',
+  };
+  const disp = download || !mime.inline ? 'attachment' : 'inline';
+  headers['Content-Disposition'] = `${disp}; filename*=UTF-8''${encodeURIComponent(name)}`;
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (m) {
+      let start = m[1] === '' ? null : Number(m[1]);
+      let end = m[2] === '' ? null : Number(m[2]);
+      if (start === null && end !== null) { start = Math.max(0, st.size - end); end = st.size - 1; }
+      if (start === null) start = 0;
+      if (end === null || end >= st.size) end = st.size - 1;
+      if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); res.end(); return; }
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+      createReadStream(abs, { start, end }).pipe(res);
+      return;
+    }
+  }
+  res.writeHead(200, { ...headers, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
+  createReadStream(abs).pipe(res);
+});
+
+route('POST', '/api/fs/mkdir', async ({ req, res }) => {
+  const b = await readJson(req);
+  const e = await store.mkdirIn(b.dir || 'v:/', b.name);
+  await audit({ action: 'fs.mkdir', target: e.path, result: 'ok' });
+  json(res, 200, e);
+});
+
+route('POST', '/api/fs/touch', async ({ req, res }) => {
+  const b = await readJson(req);
+  const e = await store.touchIn(b.dir || 'v:/', b.name);
+  await audit({ action: 'fs.create', target: e.path, result: 'ok' });
+  json(res, 200, e);
+});
+
+route('POST', '/api/fs/rename', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const e = await store.renameEntry(b.path, b.name);
+    await audit({ action: 'fs.rename', target: e.path, result: 'ok', note: `from ${b.path}` });
+    json(res, 200, e);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'fs.rename', target: b.path, result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('POST', '/api/fs/copy', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const out = await store.copyEntries(b.sources || [], b.dest || 'v:/', b.mode);
+    await audit({ action: 'fs.copy', target: (b.sources || []).join(','), result: 'ok', note: `→ ${b.dest}` });
+    json(res, 200, { results: out });
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'fs.copy', target: (b.sources || []).join(','), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('POST', '/api/fs/move', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const out = await store.moveEntries(b.sources || [], b.dest || 'v:/', b.mode);
+    await audit({ action: 'fs.move', target: (b.sources || []).join(','), result: 'ok', note: `→ ${b.dest}` });
+    json(res, 200, { results: out });
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'fs.move', target: (b.sources || []).join(','), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+// ---- uploads ----
+route('POST', '/api/upload/begin', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const out = await beginUpload({ dir: b.dir || 'v:/', name: b.name, size: b.size, mode: b.mode });
+    json(res, 200, out);
+  } catch (err) {
+    if (err instanceof HttpError && err.status !== 409) {
+      await audit({ action: 'upload.rejected', target: `${b.dir || 'v:/'}/${b.name || ''}`, result: 'rejected', note: err.message });
+    }
+    throw err;
+  }
+});
+
+route('PUT', '/api/upload/chunk', async ({ req, res, url }) => {
+  const id = url.searchParams.get('id') || '';
+  const offset = url.searchParams.get('offset') || '0';
+  const buf = await readBody(req, 12 * 1024 * 1024);
+  json(res, 200, await writeChunk(id, offset, buf));
+});
+
+route('POST', '/api/upload/complete', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const out = await completeUpload(b.id);
+    if (out.entry) await audit({ action: 'upload.commit', target: out.entry.path, result: 'ok' });
+    json(res, 200, out);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'upload.commit', target: b.id, result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('POST', '/api/upload/abort', async ({ req, res }) => {
+  const b = await readJson(req);
+  json(res, 200, await abortUpload(b.id));
+});
+
+// ---- settings / audit ----
+route('GET', '/api/settings', async ({ req, res }) => json(res, 200, currentSettings()));
+
+route('POST', '/api/settings', async ({ req, res }) => {
+  const b = await readJson(req);
+  try {
+    const next = validatePatch(b, currentSettings());
+    await saveSettings(next);
+    await audit({ action: 'settings.save', target: Object.keys(b).join(','), result: 'ok' });
+    json(res, 200, next);
+  } catch (err) {
+    if (err instanceof HttpError) await audit({ action: 'settings.save', target: Object.keys(b).join(','), result: 'rejected', note: err.message });
+    throw err;
+  }
+});
+
+route('GET', '/api/audit', async ({ req, res, url }) => {
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') || 200)));
+  json(res, 200, { entries: await readAudit(limit) });
+});
+
+route('GET', '/api/layout', async ({ req, res }) => json(res, 200, currentLayout()));
+
+route('POST', '/api/layout', async ({ req, res }) => {
+  const b = await readJson(req);
+  const next = validateLayoutPatch(b, currentLayout());
+  await saveLayout(next);
+  await audit({ action: 'layout.save', target: Object.keys(b).join(','), result: 'ok' });
+  json(res, 200, next);
+});
+
+// ---- static files ----
+async function serveStatic(req, res, pathname) {
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  rel = decodeURIComponent(rel);
+  if (rel.includes('\0')) throw new HttpError(400, 'bad path');
+  const abs = path.normalize(path.join(WEB_DIR, rel));
+  if (!abs.startsWith(WEB_DIR)) throw new HttpError(400, 'bad path');
+  let st;
+  try { st = await fs.stat(abs); } catch { throw new HttpError(404, 'not found'); }
+  if (st.isDirectory()) throw new HttpError(404, 'not found');
+  const ext = path.extname(abs).toLowerCase();
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': ext === '.html' ? 'no-store' : 'no-cache',
+  };
+  if (ext === '.html') headers['Content-Security-Policy'] = CSP;
+  res.writeHead(200, { ...headers, 'Content-Length': st.size });
+  createReadStream(abs).pipe(res);
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const pathname = url.pathname;
+
+      if (pathname.startsWith('/api/')) {
+        if (req.method !== 'GET' && rateLimited(clientIp(req))) throw new HttpError(429, 'too many requests');
+        const r = routes.find((x) => x.method === req.method && x.re.test(pathname));
+        if (!r) throw new HttpError(404, 'unknown endpoint');
+        // owner gate: everything except session state and login
+        if (!['/api/session', '/api/login'].includes(pathname)) {
+          const owner = ownerFrom(req);
+          if (!owner) throw new HttpError(401, 'locked');
+        }
+        await sweepExpired();
+        await r.handler({ req, res, url });
+        return;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+      await serveStatic(req, res, pathname);
+    } catch (err) {
+      if (!res.headersSent) jsonError(res, err);
+      else res.end();
+    }
+  });
+}
+
+export async function start() {
+  await ensureConfig();
+  await ensureAuth();
+  await store.ensureWorkspace();
+  await loadSettings();
+  await loadLayout();
+  await initUploads();
+  const cfg = getConfig();
+  const port = Number(process.env.PORT || cfg.port || 9130);
+  const host = process.env.HOST || cfg.host || '127.0.0.1';
+  const server = createServer();
+  await new Promise((resolve) => server.listen(port, host, resolve));
+  console.log(`Muse OS listening on http://${host}:${port} (data: ${DATA_DIR})`);
+  return server;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch((e) => { console.error(e); process.exit(1); });
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=Muse OS (standalone Muse Space) — Phase 1
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Dev/me/muse-os
+ExecStart=/usr/bin/node app/server/server.mjs
+Environment=NODE_ENV=production
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
