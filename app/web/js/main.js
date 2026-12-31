@@ -142,7 +142,7 @@ function renderIcons() {
     el.className = 'desk-icon';
     el.setAttribute('role', 'listitem');
     el.dataset.app = app.id;
-    el.innerHTML = `<span class="di-art">${appArt(app.id, 48)}</span><span class="di-label"></span>`;
+    el.innerHTML = `<span class="di-art">${appArt(app.id, 56)}</span><span class="di-label"></span>`;
     el.querySelector('.di-label').textContent = app.name;
     setIconPos(el, pos.x, pos.y);
     let moved = false, dragging = false, sx = 0, sy = 0, ox = 0, oy = 0, lpTimer = null;
@@ -221,7 +221,7 @@ function renderDock() {
     b.className = 'dock-btn dock-app' + (ws.length ? ' running' : '') + (anyFocused ? ' focused' : '');
     b.setAttribute('aria-label', app.name);
     b.title = app.name;
-    b.innerHTML = `<span class="di-art">${appArt(id, 32)}</span>`;
+    b.innerHTML = `<span class="di-art">${appArt(id, 38)}</span>`;
     b.addEventListener('click', () => {
       const winsList = allWindows().filter((w) => w.appId === id);
       if (!winsList.length) return app.open();
@@ -255,7 +255,7 @@ function renderLauncher() {
   for (const app of APPS) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'lapp'; b.dataset.name = app.name.toLowerCase();
-    b.innerHTML = `<span class="di-art">${appArt(app.id, 40)}</span><span class="lapp-name"></span>`;
+    b.innerHTML = `<span class="di-art">${appArt(app.id, 46)}</span><span class="lapp-name"></span>`;
     b.querySelector('.lapp-name').textContent = app.name;
     b.addEventListener('click', () => { closeLauncher(); app.open(); });
     grid.appendChild(b);

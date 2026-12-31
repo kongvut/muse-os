@@ -98,9 +98,8 @@ html[data-theme="dark"] .lock-blob-b { background: radial-gradient(circle at 50%
 html[data-theme="dark"] .lock-ring { border-color: rgba(255, 235, 210, .12); }
 .lock-card { position: relative; width: min(392px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 32px 30px 22px; box-shadow: var(--shadow-focus), inset 0 1px 0 rgba(255, 255, 255, .45); text-align: center; }
 html[data-theme="dark"] .lock-card { box-shadow: var(--shadow-focus), inset 0 1px 0 rgba(255, 255, 255, .06); }
-.lock-emblem { width: 92px; height: 92px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--accent-2) 22%, var(--surface)) 0%, var(--surface-2) 72%); box-shadow: inset 0 0 0 1px var(--border), 0 8px 20px rgba(60, 42, 20, .12); }
-html[data-theme="dark"] .lock-emblem { box-shadow: inset 0 0 0 1px var(--border), 0 8px 20px rgba(0, 0, 0, .35); }
-.lock-emblem img { width: 68px; height: 68px; display: block; filter: drop-shadow(0 3px 3px rgba(40, 25, 10, .18)); }
+.lock-emblem { width: 92px; height: 92px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.lock-emblem img { width: 68px; height: 68px; display: block; }
 .lock-title { margin: 8px 0 4px; font-size: 1.75rem; font-weight: 700; letter-spacing: -.03em; }
 .lock-sub { margin: 0 auto 22px; max-width: 280px; color: var(--muted); font-size: .84rem; line-height: 1.5; }
 .lock-input { height: 46px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); padding: 0 14px; font-size: .95rem; text-align: center; margin-bottom: 10px; }
@@ -122,11 +121,10 @@ html[data-theme="dark"] .lock-emblem { box-shadow: inset 0 0 0 1px var(--border)
 .desk-icon:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface) 60%, transparent); }
 html[data-theme="dark"] .desk-icon:hover { background: color-mix(in srgb, var(--text) 10%, transparent); box-shadow: inset 0 0 0 1px rgba(255, 235, 210, .1); }
 .desk-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.desk-icon .di-art { width: 52px; height: 52px; display: grid; place-items: center; filter: drop-shadow(0 3px 4px rgba(40, 25, 10, .26)); }
-html[data-theme="dark"] .desk-icon .di-art { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .5)); }
+.desk-icon .di-art { width: 56px; height: 56px; display: grid; place-items: center; }
 .desk-icon .di-label {
   font-size: .75rem; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--surface) 88%, transparent);
-  padding: 2px 8px; border-radius: var(--r-chip); box-shadow: 0 1px 2px rgba(40, 25, 10, .08);
+  padding: 2px 8px; border-radius: var(--r-chip);
   text-align: center; line-height: 1.2; max-width: 92px; overflow-wrap: anywhere;
   transition: background-color .15s var(--ease);
 }
@@ -177,10 +175,7 @@ body.dock-top .status-summary { top: 80px; }
 .dock-btn { position: relative; width: 48px; height: 48px; padding: 0 0 3px; border: 0; background: transparent; border-radius: 13px; display: grid; place-items: center; color: var(--text); transition: background-color .15s var(--ease); }
 .dock-btn:hover { background: var(--surface-2); }
 .dock-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dock-btn .di-art { width: 34px; height: 34px; display: grid; place-items: center; filter: drop-shadow(0 2px 2px rgba(40, 25, 10, .22)); }
-html[data-theme="dark"] .dock-btn .di-art { filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
-.dock-btn:hover .di-art { filter: drop-shadow(0 3px 4px rgba(40, 25, 10, .3)); }
-html[data-theme="dark"] .dock-btn:hover .di-art { filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .55)); }
+.dock-btn .di-art { width: 38px; height: 38px; display: grid; place-items: center; }
 .dock-app.running::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--text) 45%, transparent); transform: translateX(-50%); }
 .dock-app.focused::after { background: var(--accent); width: 14px; height: 3px; border-radius: 999px; bottom: 3.5px; }
 .dock-launcher { border-radius: 13px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 2px 6px rgba(40, 28, 14, .12); color: var(--accent); }
@@ -194,8 +189,7 @@ html[data-theme="dark"] .dock-btn:hover .di-art { filter: drop-shadow(0 4px 5px 
 .lapp { border: 1px solid transparent; background: transparent; border-radius: 14px; padding: 14px 8px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; transition: background-color .15s var(--ease), border-color .15s var(--ease); }
 .lapp:hover { background: var(--surface-2); border-color: var(--border); }
 .lapp:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.lapp .di-art { width: 48px; height: 48px; display: grid; place-items: center; filter: drop-shadow(0 3px 4px rgba(40, 25, 10, .2)); }
-html[data-theme="dark"] .lapp .di-art { filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .45)); }
+.lapp .di-art { width: 48px; height: 48px; display: grid; place-items: center; }
 .lapp-name { font-size: .8rem; font-weight: 600; text-align: center; }
 
 /* ---------- menus, dialogs, toasts ---------- */

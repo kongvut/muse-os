@@ -218,29 +218,41 @@ Fixes and small own improvements, each re-verified in the browser afterwards:
 Standalone visual pass over the desktop shell; no server actions, CSP, owner gate, terminal,
 layout schema or app registry ids changed, and no runtime dependencies were added.
 
-- **App icons + favicon**: all six registry icons redrawn as original soft-clay object
-  cutouts (no tile/frame/mask): folder, prompt chevron + underscore, pencil, eye, gauge, gear.
-  Two-tone clay fills with top-left highlights, bottom-right shade bands and a CSS
-  drop-shadow contour (`.di-art`); the blue "M" emblem + peach dot replaces the old tiled
-  favicon (transparent background) and is reused on the lock screen. `fileIcon()` glyphs
-  (folder / image / pdf / text / file) were redrawn as local SVGs — the PDF glyph no longer
-  uses an SVG `<text>` font dependency.
-- **Wallpapers**: `cream`, `dusk`, `forest`, `sunrise`, `mono` regenerated under the same
-  filenames and preset names (settings validation/migration untouched) with layered
-  gradients, soft curve/ring geometry and a gentle vignette. `cream` (default) keeps the warm
-  cream + peach + Muse-blue look and carries a small emblem + shape-drawn "Muse OS" wordmark.
+- **App icons + favicon**: revised after owner feedback into an illustrated cutout set (no
+  tile/frame/mask, no CSS `drop-shadow`): soft rounded objects with gentle gradients and
+  warm cream keylines — layered blue/cream folders with a photo (`files`), brown prompt
+  window with `>_` (`terminal`), cream page with blue `</>` + orange pencil (`editor`), photo
+  card with blue magnifier (`preview`), monitor with chart (`system`), cream gear with blue
+  orb + slider tab (`settings`). The same art renders at 56 px on the desktop, 38 px in the
+  dock and 46 px in the launcher (inside the existing containers). The favicon is a gradient
+  blue "M" + peach dot on transparency, reused on the lock screen where the emblem sits on a
+  flat bordered plate (no clay plate, no drop-shadow). `fileIcon()` glyphs (folder / image /
+  pdf / text / file) are rounded outline duotones drawn as local SVGs — the PDF glyph no
+  longer uses an SVG `<text>` font dependency.
+- **Owner-directed style note**: `BUILD.md` §appearance describes soft-clay icons with a
+  contour shadow; the owner rejected shadow styling and the first flat line set, and directed
+  the illustrated upstream-reference look instead. Upstream docs stay untouched; this entry
+  records the deviation (frameless cutout artwork is preserved).
+- **Wallpapers**: `cream`, `dusk`, `forest`, `sunrise`, `mono` keep the same filenames and
+  preset names (settings validation/migration untouched) with layered gradients, soft
+  curve/ring geometry and a gentle vignette. `cream` (default) was redrawn around a large
+  shape-drawn Muse-blue "Muse OS" wordmark + swash, an original cream assistant mascot
+  ("Mochi", leaf sprout, cheeks, smile) and floating gradient stationery (blue/cream folder
+  + photo, polaroid, calendar, envelope, gear) — no third-party mascot art.
 - **Shell**: desktop icon hover plate + rounded label chip (88% `--surface` behind `--text`,
   no text-shadow hack), focus ring inside the icon tile so it never clips at the viewport
-  edge; dock 48 px targets with hover, grey running dot vs 14×3 accent focused pill, accent
-  launcher button; launcher panel 3-column grid (6 apps = 2 tidy rows), 44 px search, focus
-  rings; status summary 92% surface pill with hairline dividers, tabular numerals, pill
+  edge; icon drop-shadows and the label-chip shadow were removed, leaving flat illustrated
+  artwork; dock 48 px targets with hover, grey running dot vs 14×3 accent focused pill,
+  accent launcher button; launcher panel 3-column grid (6 apps = 2 tidy rows), 44 px search,
+  focus rings; status summary 92% surface pill with hairline dividers, tabular numerals, pill
   meters and 30 px quick buttons; window chrome keeps the 38 px titlebar height (Files body
   height/ratio unchanged), 30 px controls, layered light/dark shadows, 36 px controls on
   phones; toasts, dialogs and menus restyled within the existing palette and radius tokens
   (win 14 / dock 16 / panel 10 / btn 8 / chip 7).
-- **Lock screen**: Muse emblem on a soft clay plate, 1.75 rem title, filled input (46 px) and
-  accent button (46 px), `--danger` error styling, CSS-only blob/ring backdrop in both
-  themes. Form ids/names and `autocomplete="current-password"` unchanged.
+- **Lock screen**: Muse emblem on a flat bordered plate (no drop-shadow), 1.75 rem title,
+  filled input (46 px) and accent button (46 px), `--danger` error styling, CSS-only
+  blob/ring backdrop in both themes. Form ids/names and `autocomplete="current-password"`
+  unchanged.
 - **Small fixes/decisions**: light `--muted` darkened `#7C705F → #695E4E` so secondary text
   reaches AA on every surface (token-level; secondary text in all apps gets slightly darker,
   no layout change); `.btn.btn-accent:hover` keeps the accent background (was overridden by
@@ -268,7 +280,8 @@ surfaces over worst-case `#000`/`#fff` wallpaper pixels:
 
 All ≥ 4.5:1 (AA). Desktop labels use the chip backdrop, so legibility no longer depends on
 the wallpaper pixel underneath; the ratios above are worst-case composites, not per-wallpaper
-samples.
+samples. Colour tokens/surfaces were not changed in the later icon + `cream` wallpaper
+revision, so these measured ratios still apply.
 
 ## Verification split (BUILD §9.4)
 
@@ -325,7 +338,8 @@ samples.
 - **Visual design pass verified in the browser** (headless Chromium, 1280×800 + 390×844,
   light + dark toggled through Settings): reviewed screenshots of desktop (light/dark), Files
   grid (light/dark), dock, launcher (light/dark), lock screen (light/dark) and mobile
-  desktop/launcher/lock; icons read at 48 px desktop and 34 px dock on both wallpapers; dock
+  desktop/launcher/lock; icons read at 56 px desktop, 38 px dock and 46 px launcher on both
+  wallpapers; dock
   shows a grey running dot for unfocused Files vs an accent focused pill for Settings with
   two windows open; Tab reaches the first desktop icon with a 2 px solid accent outline and
   the terminal input still has no outline/box-shadow; reduced-motion emulation yields 0 s
@@ -338,11 +352,19 @@ samples.
   themes via the Settings preset buttons (label chips, status-summary pill and dock stay
   legible on the dark wallpapers); System and the Preview empty state inspected in light
   after the `--muted` change; Files list view (7 rows incl. header, 6 icons) renders the
-  redrawn glyphs aligned; dock with Files/Terminal/Preview/System all running shows folder,
-  gear, prompt, eye and gauge distinct at 34 px with running dots vs the focused accent pill;
-  launcher search `ไฟล์` leaves one visible tile in the 3-column grid; Tab focus on an icon
-  moved to x = 0 shows the solid 2 px accent ring fully inside the tile (`outline-offset:
-  -2px`).
+  redrawn glyphs aligned; the six redesigned icons are shown together in the launcher at
+  46 px and on the desktop at 56 px, with folder + gear in the dock at 38 px; launcher search
+  `ไฟล์` leaves one visible tile in the 3-column grid; Tab focus on an icon moved to x = 0
+  shows the solid 2 px accent ring fully inside the tile (`outline-offset: -2px`).
+- **Icon + wallpaper rework verified in the browser** (headless Chromium after owner
+  feedback, 1280×800 + 390×844): screenshots reviewed for desktop `cream` light and dark,
+  desktop `dusk` light, Files grid light (folder/pdf/txt/csv/bin glyphs), launcher dark
+  (all six 46 px), lock screen dark (gradient M emblem, flat plate), mobile 390 px light;
+  computed `filter: none` on `.di-art` in desktop/dock/launcher and no label-chip shadow;
+  rendered SVG boxes 56 px desktop / 38 px dock / 46 px launcher; mobile document
+  scrollWidth 390/390 with per-element overflow sweep clean, status-summary gap 6 px above
+  the dock; zero console errors/warnings on a clean load; `node tests/acceptance.mjs`
+  195/195 after the edits (including the 5-wallpaper local-SVG and app/web URL gates).
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
   Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
   a real display), playback with real media files and a browser with codecs, large ZIP export
