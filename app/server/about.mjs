@@ -7,7 +7,7 @@ import { getConfig } from './config.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CHANGELOG_PATH = path.join(HERE, '..', '..', 'docs', 'CHANGELOG.md');
-const GUIDE_VERSION = '1.0.0';
+export const GUIDE_VERSION = '1.0.0';
 // Server process start (not host boot) — startedAt and uptimeSec share this origin.
 const STARTED_AT_MS = Date.now() - Math.round(process.uptime() * 1000);
 

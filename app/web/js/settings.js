@@ -314,6 +314,25 @@ export function openSettingsWindow(ctx, opts = {}) {
 
   function buildTerminal(body) {
     const s = ctx.settings;
+    const hostInput = document.createElement('input');
+    hostInput.type = 'text';
+    hostInput.className = 'input terminal-host-input';
+    hostInput.value = s.terminalHost || '';
+    hostInput.placeholder = String(ctx.config.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '');
+    hostInput.spellcheck = false;
+    hostInput.setAttribute('autocomplete', 'off');
+    hostInput.setAttribute('autocapitalize', 'off');
+    hostInput.setAttribute('aria-label', 'ชื่อโฮสต์ในเทอร์มินัล');
+    hostInput.addEventListener('change', () => {
+      const v = hostInput.value;
+      if (v !== '' && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(v)) {
+        toast('ชื่อโฮสต์ใช้ได้เฉพาะ a-z 0-9 และ - (1–32 ตัว เริ่มด้วย a-z หรือ 0-9) หรือเว้นว่าง', { err: true });
+        hostInput.value = s.terminalHost || '';
+        return;
+      }
+      ctx.updateSettings({ terminalHost: v });
+    });
+    body.appendChild(row('ชื่อโฮสต์ในเทอร์มินัล', 'a-z 0-9 - (1–32 ตัว) · เว้นว่าง = ใช้ชื่อ assistant', hostInput));
     const tWrap = document.createElement('div'); tWrap.className = 'set-range';
     const tVal = document.createElement('span'); tVal.className = 'chip'; tVal.textContent = `${s.terminalFontSize}px`;
     const tRange = document.createElement('input'); tRange.type = 'range'; tRange.className = 'slider'; tRange.min = '10'; tRange.max = '24'; tRange.step = '1'; tRange.value = String(s.terminalFontSize);

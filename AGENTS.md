@@ -11,7 +11,7 @@ This repo is a **fork of `fuzionix/muse-os` (tag 1.0.0)**. `main` mirrors upstre
   Preview, Settings (sidebar + detail panes; includes the ระบบ/System pane).
 - `app/web/vendor/editor/` — built Monaco bundle + 5 same-origin workers (committed);
   rebuilt with `scripts/build-editor.mjs` (esbuild).
-- `tests/acceptance.mjs` — 209-check harness (spawns a throwaway instance on a temp dir).
+- `tests/acceptance.mjs` — 223-check harness (spawns a throwaway instance on a temp dir).
 - `docs/CONFORMANCE.md` — spec mapping, honest disclosures, verification split.
 - `docs/CHANGELOG.md` — owner-facing summary of the v1.0.0 build (parsed by `/api/about`).
 
@@ -30,7 +30,7 @@ network at runtime.
 
 ```bash
 node app/server/server.mjs          # run (uses DATA_DIR + config.json; MUSE_DATA_DIR, PORT, HOST env overrides)
-node tests/acceptance.mjs           # 209 checks — must stay green after any change
+node tests/acceptance.mjs           # 223 checks — must stay green after any change
 npm install && npm run build:editor # rebuild vendor/editor (dev deps only; server has zero deps)
 node scripts/build-editor.mjs       # same as above + CDN / importScripts guard
 ```
@@ -84,7 +84,7 @@ If a task seems to require changing any of the above, stop and ask the owner.
 - **Files/views**: Workspace, Recent and Trash are read-only views except for the
   Trash-specific actions (restore / permanent delete / empty). Collisions everywhere use
   Keep both / Replace / Cancel — nothing is silently overwritten.
-- **Tests first**: after behaviour changes run `node tests/acceptance.mjs` (all 209 checks)
+- **Tests first**: after behaviour changes run `node tests/acceptance.mjs` (all 223 checks)
   and update the harness when you add endpoints or rules. For UI changes, verify in a real
   browser (desktop + 390 px mobile, light + dark) with zero console errors, and report
   separately what was harness-verified, browser-verified and what still needs the owner.

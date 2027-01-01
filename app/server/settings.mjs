@@ -26,6 +26,7 @@ export function defaultSettings() {
     editorTabSize: 2,
     terminalFontSize: 14,
     terminalChips: true,
+    terminalHost: '',
   };
 }
 
@@ -97,7 +98,23 @@ export function validatePatch(patch, current) {
     if (!Number.isFinite(v) || v < 10 || v > 24) throw new HttpError(400, 'terminalFontSize must be between 10 and 24');
     next.terminalFontSize = Math.round(v * 10) / 10;
   }
+  if ('terminalHost' in patch) {
+    const v = patch.terminalHost;
+    if (typeof v !== 'string' || (v !== '' && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(v))) {
+      throw new HttpError(400, 'terminalHost must be empty or 1-32 characters of lowercase letters, digits and hyphens (starting with a letter or digit)');
+    }
+    next.terminalHost = v;
+  }
   return next;
+}
+
+// Terminal display host: terminalHost override when set, otherwise the assistant name lowercased.
+// This only changes the prompt/hostname display — it does not rename the assistant or expose a host.
+export function terminalHostName() {
+  const s = currentSettings();
+  if (typeof s.terminalHost === 'string' && s.terminalHost) return s.terminalHost;
+  const c = getConfig();
+  return String(c.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '');
 }
 
 export async function saveSettings(next) {

@@ -363,7 +363,7 @@ route('POST', '/api/terminal/close', async ({ req, res }) => {
 
 route('POST', '/api/terminal/run', async ({ req, res }) => {
   const b = await readJson(req);
-  const out = await runTerminal(b.id, b.line);
+  const out = await runTerminal(b.id, b.line, { cols: b.cols });
   json(res, 200, { ...out, prompt: out.prompt || promptFor({ id: b.id, cwd: out.cwd }) });
 });
 

@@ -241,7 +241,7 @@ async function main() {
   r = await req('POST', '/api/settings', { body: { nope: 1 } });
   check('unknown setting key rejected', r.status === 400);
   r = await req('GET', '/api/settings');
-  check('settings keys unchanged (existing endpoint shape)', r.status === 200 && Object.keys(r.json).sort().join(',') === 'accentColor,dockPosition,editorMinimap,editorTabSize,editorVimMode,editorWordWrap,fontSizeScale,terminalChips,terminalFontSize,theme,wallpaper,windowAnimations');
+  check('settings keys are the expected 13-key set (terminalHost added)', r.status === 200 && Object.keys(r.json).sort().join(',') === 'accentColor,dockPosition,editorMinimap,editorTabSize,editorVimMode,editorWordWrap,fontSizeScale,terminalChips,terminalFontSize,terminalHost,theme,wallpaper,windowAnimations');
 
   // --- layout ---
   r = await req('POST', '/api/layout', { body: { iconPositions: { files: { x: 64, y: 96 } }, pinnedApps: ['files', 'settings'] } });
@@ -314,6 +314,63 @@ async function main() {
   check('term help lists commands', r.status === 200 && r.json.output.includes('ls') && r.json.output.includes('quota') && r.json.output.includes('status'));
   r = await term('whoami');
   check('term whoami → terminal username', r.json.output.trim() === 'tester');
+
+  // --- terminal host setting (terminalHost) + fastfetch ---
+  r = await req('POST', '/api/settings', { body: { terminalHost: 'rockpi-4a' } });
+  check('terminalHost valid value accepted', r.status === 200 && r.json.terminalHost === 'rockpi-4a');
+  let hostRejectOk = true;
+  for (const bad of ['RockPi', '-abc', 'a'.repeat(33), 'has space', 'a_b', 123]) {
+    const rr = await req('POST', '/api/settings', { body: { terminalHost: bad } });
+    if (rr.status !== 400) hostRejectOk = false;
+  }
+  check('terminalHost invalid values rejected 400 and previous kept', hostRejectOk && (await req('GET', '/api/settings')).json.terminalHost === 'rockpi-4a');
+  r = await term('hostname');
+  check('term hostname + prompt + sessions use terminalHost override', r.json.output.trim() === 'rockpi-4a' && r.json.prompt === 'tester@rockpi-4a:v:/$ '
+    && (await req('GET', '/api/terminal/sessions')).json.sessions.some((s) => s.id === sid && s.prompt === 'tester@rockpi-4a:v:/$ '));
+  r = await term('status');
+  check('term status host line uses terminalHost override', r.json.output.includes('rockpi-4a (Muse OS'));
+  r = await term('fastfetch');
+  const ff = r.json.output || '';
+  const ffPlain = ff.replace(/\x1b\[\d+m/g, '');
+  const ffFlat = ffPlain.replace(/\s+/g, ' ');
+  check('fastfetch allowlisted: emblem + Muse OS/version/host/uptime/CPU/memory/workspace/runtime lines', r.status === 200 && !r.json.err
+    && ffFlat.includes('Muse OS v1.0.0 (build guide/spec 1.0.0)')
+    && ffFlat.includes('Host') && ffFlat.includes('rockpi-4a')
+    && ffFlat.includes('User / Session') && ffFlat.includes('tester · session ' + sid + ' · v:/')
+    && ffFlat.includes('Uptime') && ffFlat.includes('/proc/uptime')
+    && ffFlat.includes('CPU') && ffFlat.includes('cores') && ffFlat.includes('load')
+    && ffFlat.includes('Memory') && ffFlat.includes('swap')
+    && ffFlat.includes('Workspace') && ffFlat.includes('basis half-of-runtime-filesystem')
+    && ffFlat.includes('Runtime FS') && ffFlat.includes('Runtime') && ffFlat.includes('Node ')
+    && ffFlat.includes('kernel') && ffFlat.includes('(os.release)')
+    && !ff.includes(dir));
+  check('fastfetch emblem uses Muse blue/peach ANSI + bold, no compound escapes, fits 80 cols', ff.includes('\x1b[94m') && ff.includes('\x1b[34m') && ff.includes('\x1b[33m') && ff.includes('\x1b[1m')
+    && ff.includes('●') && !/\x1b\[\d+;\d+m/.test(ff) && ffPlain.split('\n').every((l) => l.length <= 80));
+  r = await req('POST', '/api/terminal/run', { body: { id: sid, line: 'fastfetch', cols: 44 } });
+  const ffNarrow = (r.json.output || '').replace(/\x1b\[\d+m/g, '');
+  check('fastfetch narrow layout (cols=44) stacks the shrunk emblem and wraps within width', r.status === 200
+    && ffNarrow.replace(/\s+/g, ' ').includes('Muse OS v1.0.0')
+    && ffNarrow.split('\n').every((l) => l.length <= 44)
+    && ffNarrow.split('\n').filter((l) => /█/.test(l)).length === 5
+    && !ffNarrow.split('\n').some((l) => /█/.test(l) && l.includes('Muse OS')));
+  const ffWide1 = await req('POST', '/api/terminal/run', { body: { id: sid, line: 'fastfetch', cols: 1e9 } });
+  const ffWide2 = await req('POST', '/api/terminal/run', { body: { id: sid, line: 'fastfetch', cols: 'abc' } });
+  const ffWidePlain = (ffWide1.json.output || '').replace(/\x1b\[\d+m/g, '');
+  check('fastfetch cols is clamped for absurd values (no unbounded output)', ffWide1.status === 200 && ffWide2.status === 200
+    && (ffWide1.json.output || '').length < 8192 && ffWidePlain.split('\n').every((l) => l.length <= 200)
+    && (ffWide2.json.output || '').replace(/\x1b\[\d+m/g, '').split('\n').every((l) => l.length <= 80));
+  r = await term('help');
+  check('term help lists fastfetch', r.json.output.includes('fastfetch'));
+  r = await req('POST', '/api/terminal/complete', { body: { id: sid, line: 'fa' } });
+  check('completion suggests fastfetch', r.json.kind === 'command' && r.json.candidates.includes('fastfetch'));
+  r = await term('help fastfetch');
+  check('term help fastfetch shows usage', r.json.output.includes('USAGE') && r.json.output.includes('fastfetch'));
+  r = await req('POST', '/api/settings', { body: { terminalHost: '' } });
+  check('terminalHost empty string clears override', r.status === 200 && r.json.terminalHost === '');
+  r = await term('hostname');
+  check('term hostname + prompt fall back to assistant name when empty', r.json.output.trim() === 'nanako' && r.json.prompt === 'tester@nanako:v:/$ ');
+  r = await term('fastfetch');
+  check('fastfetch Host line follows the fallback host when cleared', r.json.output.includes('nanako'));
   r = await term('pwd');
   check('term pwd → v:/', r.json.output.trim() === 'v:/');
   r = await term('ls; rm x');

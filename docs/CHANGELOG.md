@@ -26,6 +26,10 @@ Owner-facing summary of this standalone Muse OS 1.0.0 build. There is one versio
 - About / version page — `GET /api/about` (owner-gated), this changelog, the เกี่ยวกับ pane
   (version, runtime, limits, changelog, licences, disclosures, copy-to-clipboard) and the
   lock-screen version footer.
+- Terminal enhancements — configurable terminal prompt host name (`terminalHost`, falls back
+  to the assistant name) used by the prompt, `hostname` and `status`, plus a friendly
+  `fastfetch` command with an original Muse OS ANSI emblem and an honest system summary
+  (desktop side-by-side, compact stacked layout on narrow terminals).
 - Disclosed limits — host:/ is unavailable; ZIP export is stored (no compression); the Editor
   opens one tab per file; Markdown preview is a subset renderer with image placeholders;
   layout restore covers saved Files/Terminal/Editor windows only.

@@ -29,7 +29,7 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   209-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   223-check harness: launch temp instance, exercise actions + security
 docs/CHANGELOG.md      owner-facing v1.0.0 summary (single source for /api/about changelog)
 ```
 
@@ -518,9 +518,54 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   the ระบบ storage card, while About carries the quota basis string), and every old
   disclosure fact is carried into `disclosures`/`limits`/`changelog`.
 
+## Terminal host + fastfetch (ticket 06)
+
+- **`terminalHost` setting**: new validated settings key (default `''` = inherit). Allowed
+  values: empty string or `^[a-z0-9][a-z0-9-]{0,31}$` (lowercase letters, digits, hyphens;
+  1–32 chars, starting alphanumeric); invalid values are rejected by `validatePatch` with a
+  clear 400 message and the previous value kept. Resolution rule (single helper
+  `terminalHostName()` in `settings.mjs`): `terminalHost` when set, otherwise the assistant
+  name lowercased/whitespace-stripped exactly as before. Applied to the terminal prompt
+  (`user@host:cwd$`), the `hostname` command, the `status` command's host line and every
+  session prompt from `/api/terminal/*` (list/create/run); `whoami` stays `terminalUsername`
+  and the assistant name in config / Settings → เกี่ยวกับ is untouched. This is a display
+  name only — `host:/` remains unavailable and no host directory is exposed.
+- **Settings → เทอร์มินัล**: new text field ชื่อโฮสต์ในเทอร์มินัล with hint
+  `a-z 0-9 - (1–32 ตัว) · เว้นว่าง = ใช้ชื่อ assistant` and placeholder = current fallback
+  (assistant name lowercased); saved through the normal settings round-trip; client-side
+  validation shows a Thai error toast and reverts the field, while the server validation
+  remains authoritative. Open terminal windows pick up the new prompt on the next command
+  (the server returns the prompt on every run) — no reload; the client-side prompt fallback
+  also honours `terminalHost`.
+- **`fastfetch`**: allowlisted read-only command (visible in `help`, `help fastfetch` usage,
+  completion suggests it; no shell/exec/child_process). Output: an original block-character
+  Muse "M" with a peach dot coloured via the terminal ANSI palette (bold + 94 light blue + 34
+  blue + 33 peach; only single-code escapes the frontend parses) on the left, with a compact
+  aligned info list on the right: OS (Muse OS v<version>, build guide/spec 1.0.0), Host
+  (resolved terminal host), User / Session (terminalUsername · session id · cwd), Uptime
+  (duration only, `/proc/uptime`), CPU (cores + load average + utilisation % when a real
+  sample exists, else `utilisation sampling…`), Memory (used / total + swap), Workspace
+  (used / quota + basis), Runtime FS (total / available, runtime disk not the whole host — no
+  host path printed; or `not measured in this runtime`), Runtime (Node version,
+  platform/arch, kernel `os.release()` labelled). Data comes from the same `status()` reader
+  as the `status` command (no duplicated math; note `status()` advances the CPU sample).
+  Output stays under the existing 64 KB cap. The client sends an optional `cols` hint
+  (measured from live font metrics minus one column, clamped 20–200 server-side; default 80
+  when absent): wide terminals (>=64 cols) render the 18-column emblem side-by-side with
+  wrapped info (hanging indent); narrow terminals stack a shrunk 12-column emblem above
+  wrapped info, with hyphen/slash-aware word wrapping so 390 px mobile output fits its width
+  without interleaving emblem and text.
+- **Disclosures**: `terminalHost` only changes the displayed host in the terminal — it is not
+  the machine's real hostname (`os.hostname()` is never used) and it does not rename the
+  assistant; `host:/` is still unavailable; `fastfetch` prints no host paths (`DATA_DIR`),
+  no secrets and no environment variables, while the earlier `status` / `df` / `quota`
+  commands keep their existing path printing untouched; kernel release comes from Node
+  `os.release()` and is labelled, whereas `/api/about` runtime intentionally exposes only
+  node/platform/arch.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **209/209**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **223/223**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -541,7 +586,14 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   ignored on load (no `system`, pinnedApps `files,settings`, no windows), layout patches
   tolerate and drop legacy `system` icon/pin/window entries, unknown pinned/window app ids
   still return 400 (alongside the existing unknown icon-position 400), and the `/api/settings`
-  key set is unchanged (12 keys, no new keys), plus the About-page guards: anonymous
+  key set has the expected keys (now 13 — `terminalHost` added in ticket 06), plus the
+  terminal-enhancement guards: `terminalHost` valid value saved, invalid values (uppercase,
+  leading hyphen, 33 chars, space, underscore, number) rejected 400 with the previous kept,
+  empty string clears; `hostname`/prompt/sessions/`status` reflect the override and fall back
+  to the assistant name; `fastfetch` allowlisted with Muse OS/version/host/uptime/CPU/memory/
+  workspace/runtime lines, ANSI blue/peach/bold without compound escapes, 80-col fit, 44-col
+  stacked narrow layout, clamped `cols` for absurd values, listed in `help`, suggested by
+  completion and `help fastfetch` usage works; plus the About-page guards: anonymous
   `/api/about` denied 401; owner `/api/about` returns the exact key set with honest values
   (osName/version/guideVersion, runtime matching the running Node process, limits from
   config, quotaBasis, MIT licences + Geist "see upstream font licence", 8+ disclosures,
@@ -710,9 +762,29 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   footer to `BUILD_VERSION` and refining the Markdown disclosure string confirmed the lock
   footer, all six sections and the updated disclosure on a fresh instance with a clean
   console.
+- **Terminal host + fastfetch verified in the browser** (headless Chromium 1280×800 +
+  390×844, Settings light + dark via the theme seg, throwaway instance with assistantName
+  Nanako / terminalUsername owner): initial prompt `owner@nanako:v:/$`; Settings → เทอร์มินัล
+  field showed label `ชื่อโฮสต์ในเทอร์มินัล`, hint, placeholder `nanako`, empty value; invalid
+  `Bad Host` showed the Thai error toast and reverted (to empty, and to the saved `rockpi-4a`
+  on a second attempt); saving `rockpi-4a` persisted via `/api/settings` and the already-open
+  terminal prompt updated to `owner@rockpi-4a:v:/$` on the next `hostname` (output
+  `rockpi-4a`) without reload; clearing the field via UI saved `''` and the next commands
+  showed `owner@nanako:v:/$` + `hostname` output `nanako`; `fastfetch` desktop rendered the
+  block "M" + peach dot in ANSI light blue/blue/peach with bold spans, side-by-side with the
+  aligned info list (Muse OS v1.0.0 (build guide/spec 1.0.0), Host, User / Session, Uptime
+  (/proc/uptime), CPU cores/load/sampled %, Memory + swap, Workspace + basis, Runtime FS
+  totals without a host path, Runtime Node+kernel (os.release)), rendered line count equals
+  text line count (no wrapping); at 390×844 the compact stacked layout showed a 5-row emblem
+  above wrapped info (27 text lines = 27 rendered lines, max line 41 cols, hyphen-aware
+  wrap), terminal scrollWidth 380 = clientWidth 380, document 390/390, per-element overflow
+  sweep clean; screenshots reviewed: Settings → เทอร์มินัล field light + dark, fastfetch
+  desktop (with custom-host prompt) and 390 px, fastfetch desktop full output; zero console
+  errors/warnings.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard, the Settings
   horizontal tab strip), typing feel and Thai IME in Monaco, contrast comfort in both themes
   (including the new wallpapers/icons on a real display), clipboard copy from the About pane
-  on the owner's real LAN origin (bare HTTP → textarea fallback), playback with real media
-  files and a browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour
-  sessions, and the Phase 3 + Settings redesign + About visuals on a real display/touch device.
+  on the owner's real LAN origin (bare HTTP → textarea fallback), `fastfetch` at larger
+  terminal font sizes on a real phone, playback with real media files and a browser with
+  codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions, and the
+  Phase 3 + Settings redesign + About + terminal visuals on a real display/touch device.

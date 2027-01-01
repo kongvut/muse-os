@@ -135,12 +135,23 @@ export function openSessionWindow(session, opts = {}) {
     input.focus();
   }
 
+  function termCols() {
+    try {
+      const cs = getComputedStyle(scrollEl);
+      const inner = scrollEl.clientWidth - parseFloat(cs.paddingLeft || '0') - parseFloat(cs.paddingRight || '0');
+      const c = document.createElement('canvas').getContext('2d');
+      c.font = `${cs.fontSize} ${cs.fontFamily}`;
+      const cw = c.measureText('MMMMMMMMMM').width / 10 || 8;
+      return Math.max(20, Math.min(200, Math.floor(inner / cw) - 1));
+    } catch { return 80; }
+  }
+
   async function runLine(lineRaw) {
     const line = String(lineRaw ?? '');
     echoLine(st.prompt, line);
     st.queue = st.queue.then(async () => {
       try {
-        const out = await api('/api/terminal/run', { method: 'POST', body: { id: st.id, line } });
+        const out = await api('/api/terminal/run', { method: 'POST', body: { id: st.id, line, cols: termCols() } });
         if (out.clear) outEl.replaceChildren();
         if (out.output) appendBlock(out.output, out.err ? 'err' : '');
         if (out.prompt) setPrompt(out.prompt);
@@ -290,7 +301,11 @@ export function openSessionWindow(session, opts = {}) {
   if (session.prompt) setPrompt(session.prompt);
   else {
     const cfg = window.__museCtx && window.__museCtx.config;
-    if (cfg) setPrompt(`${cfg.terminalUsername}@${String(cfg.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '')}:${st.cwd}$ `);
+    if (cfg) {
+      const s = settingsOf();
+      const host = (typeof s.terminalHost === 'string' && s.terminalHost) || String(cfg.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '');
+      setPrompt(`${cfg.terminalUsername}@${host}:${st.cwd}$ `);
+    }
   }
 
   win.getRestoreState = () => ({ sessionId: st.id });

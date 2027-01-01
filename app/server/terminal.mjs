@@ -2,8 +2,11 @@
 // NO string is ever passed to a shell. Every command maps to a pre-implemented
 // operation over the virtual workspace (v:/). Sessions keep their own cwd + history.
 import path from 'node:path';
+import os from 'node:os';
 import { promises as fs } from 'node:fs';
 import { DATA_DIR, getConfig } from './config.mjs';
+import { terminalHostName } from './settings.mjs';
+import { GUIDE_VERSION } from './about.mjs';
 import { HttpError } from './util.mjs';
 import * as store from './store.mjs';
 import { status as readStatus } from './status.mjs';
@@ -81,8 +84,7 @@ function getSession(id) {
 
 export function promptFor(session) {
   const cfg = getConfig();
-  const host = String(cfg.assistantName || 'assistant').toLowerCase().replace(/\s+/g, '');
-  return `${cfg.terminalUsername}@${host}:${session.cwd}$ `;
+  return `${cfg.terminalUsername}@${terminalHostName()}:${session.cwd}$ `;
 }
 
 // ---------------- tokenizer ----------------
@@ -226,6 +228,107 @@ function fmtDuration(sec) {
 
 const BLUE = '\x1b[34m';
 const RESET = '\x1b[0m';
+const BOLD = '\x1b[1m';
+const BBLUE = '\x1b[94m';
+const PEACH = '\x1b[33m';
+
+// ---------------- fastfetch (original Muse emblem + honest system summary) ----------------
+
+// Original block "M" with a peach dot (the Muse emblem) — 18 visible columns in wide mode.
+const WIDE_M = [
+  '███████████████',
+  '██████   ██████',
+  '███████ ███████',
+  '███ ███████ ███',
+  '███  █████  ███',
+  '███   ███   ███',
+  '███         ███',
+];
+const SMALL_M = [
+  '█████████',
+  '████ ████',
+  '███ █ ███',
+  '███   ███',
+  '███   ███',
+];
+
+function wideEmblem() {
+  return WIDE_M.map((row, i) => {
+    const body = `${i === 0 ? BOLD + BBLUE : BLUE}${row}${RESET}`;
+    return i === 0 ? ` ${body} ${BOLD}${PEACH}●${RESET}` : ` ${body}  `;
+  });
+}
+
+function smallEmblem() {
+  return SMALL_M.map((row, i) => {
+    const body = `${i === 0 ? BOLD + BBLUE : BLUE}${row}${RESET}`;
+    return i === 0 ? ` ${body} ${BOLD}${PEACH}●${RESET}` : ` ${body}`;
+  });
+}
+
+function wrapWords(text, width) {
+  width = Math.max(4, Math.floor(width));
+  const out = [];
+  let line = '';
+  for (let word of String(text).split(/\s+/).filter(Boolean)) {
+    if (word.length > width) {
+      if (line) { out.push(line); line = ''; }
+      let rest = word;
+      while (rest.length > width) {
+        let cut = Math.max(rest.lastIndexOf('-', width - 1), rest.lastIndexOf('/', width - 1));
+        if (cut <= 0) cut = width - 1;
+        out.push(rest.slice(0, cut + 1));
+        rest = rest.slice(cut + 1);
+      }
+      if (rest) line = rest;
+      continue;
+    }
+    if (!line) line = word;
+    else if (line.length + 1 + word.length <= width) line += ' ' + word;
+    else { out.push(line); line = word; }
+  }
+  if (line) out.push(line);
+  return out.length ? out : [''];
+}
+
+function renderFastfetch(rows, cols) {
+  cols = Math.max(20, Math.min(200, Math.floor(Number(cols) || 80)));
+  const labelW = Math.max(...rows.map(([k]) => k.length));
+  const label = (k) => `${BOLD}${BLUE}${k.padEnd(labelW)}${RESET}`;
+  if (cols >= 64) {
+    const embW = 18;
+    const gap = 2;
+    const valueW = Math.max(4, cols - embW - gap - labelW - 2);
+    const info = [];
+    for (const [k, v] of rows) {
+      const chunks = wrapWords(v, valueW);
+      info.push(`${label(k)}  ${chunks[0]}`);
+      for (let i = 1; i < chunks.length; i++) info.push(`${' '.repeat(labelW + 2)}${chunks[i]}`);
+    }
+    const emb = wideEmblem();
+    const height = Math.max(emb.length, info.length);
+    const lines = [];
+    for (let i = 0; i < height; i++) {
+      const left = i < emb.length ? emb[i] : ' '.repeat(embW);
+      const right = i < info.length ? info[i] : '';
+      lines.push((left + ' '.repeat(gap) + right).replace(/ +$/, ''));
+    }
+    return lines.join('\n');
+  }
+  // Narrow (mobile) layout: shrunk emblem stacked above wrapped info lines (no side-by-side wrap mess).
+  const valueW = Math.max(4, cols - labelW - 2);
+  const emb = smallEmblem();
+  const embVisible = 12;
+  const pad = ' '.repeat(Math.max(0, Math.floor((cols - embVisible) / 2)));
+  const lines = emb.map((ln) => pad + ln);
+  lines.push('');
+  for (const [k, v] of rows) {
+    const chunks = wrapWords(v, valueW);
+    lines.push(`${label(k)}  ${chunks[0]}`.replace(/ +$/, ''));
+    for (let i = 1; i < chunks.length; i++) lines.push(`${' '.repeat(labelW + 2)}${chunks[i]}`);
+  }
+  return lines.join('\n');
+}
 
 // ---------------- command table ----------------
 
@@ -235,10 +338,11 @@ const HELP = [
   ['help [command]', 'Show this help, or details for one command'],
   ['man [command]', 'Display a command description (same as help <command>)'],
   ['whoami', 'Print the terminal user name'],
-  ['hostname', 'Print the assistant host name'],
+  ['hostname', 'Print the terminal host name (terminalHost or assistant name)'],
   ['date', 'Print the current date and time'],
   ['uptime', 'Tell how long the space has been running'],
   ['status', 'Aligned system report (same numbers as System)'],
+  ['fastfetch', 'Show a Muse OS system summary with the Muse emblem'],
   ['df [-h]', 'Report workspace quota and runtime filesystem space'],
   ['free [-h]', 'Report memory and swap usage'],
   ['quota', 'Show workspace quota and its basis'],
@@ -307,7 +411,7 @@ const handlers = {
   },
   'man': (ctx) => handlers.help(ctx),
   'whoami': () => getConfig().terminalUsername,
-  'hostname': () => String(getConfig().assistantName || 'assistant').toLowerCase().replace(/\s+/g, ''),
+  'hostname': () => terminalHostName(),
   'date': () => gnuDate(new Date()),
   'uptime': async () => {
     const st = await readStatus();
@@ -324,7 +428,7 @@ const handlers = {
     const pct = quota ? ((used / quota) * 100).toFixed(2) : '0.00';
     const fsInfo = st.storage.runtimeFs;
     const rows = [
-      ['host', `${handlers.hostname()} (${cfg.osName} ${cfg.version})`],
+      ['host', `${terminalHostName()} (${cfg.osName} ${cfg.version})`],
       ['platform', `${process.platform} ${process.arch}`],
       ['uptime', fmtDuration(st.uptimeSec)],
       ['load average', `${(st.cpu.load || []).map((x) => x.toFixed(2)).join(', ')} (${st.cpu.cores} cores)`],
@@ -337,6 +441,31 @@ const handlers = {
     ];
     const w = Math.max(...rows.map(([k]) => k.length));
     return `Muse OS system status (captured ${st.ts})\n\n` + rows.map(([k, v]) => `  ${k.padEnd(w + 2)}${v}`).join('\n');
+  },
+  'fastfetch': async (ctx) => {
+    if (ctx.rest.length) fail('fastfetch: no options are supported');
+    const st = await readStatus();
+    const cfg = getConfig();
+    const m = st.mem;
+    const used = st.storage.usedBytes;
+    const quota = st.storage.quotaBytes;
+    const pct = quota ? ((used / quota) * 100).toFixed(2) : '0.00';
+    const memPct = m.totalBytes ? Math.round((m.usedBytes / m.totalBytes) * 100) : null;
+    const fsInfo = st.storage.runtimeFs;
+    const load = st.cpu.load || [0, 0, 0];
+    const cpuPct = st.cpu.percent === null || st.cpu.percent === undefined ? 'utilisation sampling…' : `${st.cpu.percent}% sampled`;
+    const rows = [
+      ['OS', `${cfg.osName} v${cfg.version} (build guide/spec ${GUIDE_VERSION})`],
+      ['Host', terminalHostName()],
+      ['User / Session', `${cfg.terminalUsername} · session ${ctx.session.id} · ${ctx.session.cwd}`],
+      ['Uptime', `${fmtDuration(st.uptimeSec)} (/proc/uptime)`],
+      ['CPU', `${st.cpu.cores} cores · load ${load.map((x) => x.toFixed(2)).join(' / ')} · ${cpuPct}`],
+      ['Memory', `${bytesLabel(m.usedBytes)} / ${bytesLabel(m.totalBytes)}${memPct === null ? '' : ` (${memPct}%)`} · swap ${bytesLabel(m.swapTotalBytes - m.swapFreeBytes)} / ${bytesLabel(m.swapTotalBytes)}`],
+      ['Workspace', `${bytesLabel(used)} / ${bytesLabel(quota)} (${pct}%) · basis ${st.storage.quotaBasis}`],
+      ['Runtime FS', fsInfo ? `${bytesLabel(fsInfo.totalBytes)} total · ${bytesLabel(fsInfo.availableBytes)} available (runtime disk, not the whole host)` : 'not measured in this runtime'],
+      ['Runtime', `Node ${process.version} · ${process.platform}/${process.arch} · kernel ${os.release()} (os.release)`],
+    ];
+    return renderFastfetch(rows, ctx.cols || 80);
   },
   'df': async (ctx) => {
     const { flags } = splitFlags(ctx.args, { boolFlags: 'h'  }, ctx.cmd);
@@ -794,7 +923,7 @@ function renderLsName(name, isDir, classify) { return (isDir ? BLUE + name + RES
 
 // ---------------- execution ----------------
 
-export async function runTerminal(sessionId, line) {
+export async function runTerminal(sessionId, line, opts = {}) {
   await loadTerminal();
   const session = getSession(sessionId);
   const raw = String(line ?? '').replace(/[\r\n]+/g, ' ');
@@ -816,7 +945,7 @@ export async function runTerminal(sessionId, line) {
     if (!handler) {
       fail(`${cmd}: command not found. This terminal is English-only and allowlisted — type 'help' to see the commands it supports (python, node, bash, sh, sudo and package managers are not available).`);
     }
-    const ctx = { cmd, args, rest: args, session, cwd: session.cwd, config: getConfig() };
+    const ctx = { cmd, args, rest: args, session, cwd: session.cwd, config: getConfig(), cols: opts.cols };
     result = await handler(ctx);
     if (typeof result === 'string') result = { output: result };
     if (result && result.audit) {
