@@ -11,6 +11,9 @@ import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
 
 const $ = (s) => document.querySelector(s);
 
+// Static build/guide version shown on the lock screen; Settings → เกี่ยวกับ shows instance config.
+const BUILD_VERSION = '1.0.0';
+
 let ctx = null;
 let shellReady = false;
 let clockTimer = null; let statusTimer = null; let loggingOut = false;
@@ -25,7 +28,13 @@ export const APPS = [
 ];
 const appById = (id) => APPS.find((a) => a.id === id);
 
+function applyLockFooter() {
+  const el = $('#lock-footer');
+  if (el) el.textContent = `Muse OS — v${BUILD_VERSION}`;
+}
+
 async function boot() {
+  applyLockFooter();
   try { const cached = localStorage.getItem('muse-theme'); if (cached === 'light' || cached === 'dark') document.documentElement.dataset.theme = cached; } catch { /* ignore */ }
   let owner = false;
   try { owner = (await api('/api/session')).owner; } catch { owner = false; }
@@ -34,6 +43,7 @@ async function boot() {
 }
 
 function showLock() {
+  applyLockFooter();
   $('#lock').classList.remove('hidden');
   $('#desktop').classList.add('hidden');
   const form = $('#lock-form');

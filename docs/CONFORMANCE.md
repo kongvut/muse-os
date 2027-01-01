@@ -15,6 +15,7 @@ app/server/   server actions (Node, no dependencies)
   uploads.mjs  chunked uploads — blocklist, content sniffing, quota, atomic commit
   settings.mjs persisted settings + validation (rejects invalid, keeps previous)
   layout.mjs   desktop icon positions + pinned dock apps (server-side state)
+  about.mjs    /api/about payload (version, runtime, limits, licences, disclosures, changelog)
   status.mjs   /proc + statfs readers (CPU/mem/uptime/storage)
   terminal.mjs tokenised allowlisted command interpreter (English-only; never a shell),
                sessions (cwd + capped history) persisted in terminal.json
@@ -28,7 +29,8 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   204-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   209-check harness: launch temp instance, exercise actions + security
+docs/CHANGELOG.md      owner-facing v1.0.0 summary (single source for /api/about changelog)
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -447,9 +449,78 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   unused `appArt('system')` arm. Mobile hides the optional sidebar search to keep the tab strip
   to one row. Legacy layout `system` entries are dropped on load / next save, not migrated.
 
+## About / version page (ticket 05)
+
+- **Server**: `GET /api/about` is owner-gated by the existing gate (401 without the owner
+  cookie) and returns a small, deterministic payload with exactly: `osName`, `version`
+  (instance config), `guideVersion` (`1.0.0`), `runtime: { node, platform, arch }`,
+  `startedAt`, `uptimeSec`, `limits: { maxUploadFileMiB, maxTextEditMiB, zipExportMaxMiB,
+  zipExportMaxEntries }` (from the instance config, including the two ZIP caps bootstrap does
+  not expose), `quotaBasis`, `licences: [{ name, licence }]`, `disclosures: [...]` and
+  `changelog: [{ version, items }]`. `startedAt`/`uptimeSec` are the Muse OS **server process**
+  start and uptime (derived from `process.uptime()`), labelled as such and distinct from the
+  System pane's `/proc/uptime` host uptime. No secrets, instance paths or environment values
+  are included; the payload is plain text with no URLs. The changelog is parsed from
+  `docs/CHANGELOG.md` once per process (cached); if the file is missing the payload carries
+  `[]` and the pane shows an explicit `ไม่มีข้อมูล changelog ในรันไทม์นี้` line instead of an
+  empty section.
+- **Sources**: licences are `Muse OS — MIT` (root `LICENSE`), `Monaco Editor — MIT`,
+  `monaco-vim — MIT` (verified from registry metadata with `npm view monaco-editor@0.58.0
+  license` and `npm view monaco-vim@0.4.4 license`; no licence text ships inside the vendor
+  bundle), and `Geist & Geist Mono (fonts) — see upstream font licence` because no bundled
+  font licence text exists in `app/web/assets/fonts` (a string probe of the woff2 files found
+  none) — the honest fallback the brief allows. `disclosures` holds 8 plain-text items: not a
+  real OS/SSH/shell and Terminal is an allowlisted English command set; host:/ unavailable
+  (quota/runtime/host disk are distinct figures); ZIP stored (method 0, no compression);
+  Editor one tab per file and drafts never restored as saved files (matches `editor.js`:
+  drafts restore only through a prompt, set `dirty`, and layout restore uses saved paths
+  only); Markdown preview is a subset renderer (headings, emphasis/strikethrough, inline and
+  fenced code, flat lists, blockquotes, links, rules) where raw HTML is escaped, tables are
+  not rendered and images show placeholders never loaded (verified against `mdToHtml`); editor
+  workers are same-origin ESM module workers with no CDN/importScripts bootstrap (verified in
+  `scripts/build-editor.mjs`); layout restore covers saved Files/Terminal/Editor windows with
+  desktop-only geometry; Trash counts toward quota (rm/rmdir → Trash).
+- **Changelog**: `docs/CHANGELOG.md` is the single source — an owner-facing plain-text summary
+  of the v1.0.0 build (four phases, hardening incl. CSP-safe editor workers and desktop-only
+  layout saves, visual passes, Settings redesign, About page, disclosed limits) with no dates
+  and no URLs; `/api/about` parses its `##` section bullets once per process and strips inline
+  markdown backticks so the API text stays plain (the file itself must stay plain text +
+  backticks — no links).
+- **Pane UI** (เกี่ยวกับ): hero with the favicon emblem, `Muse OS` name, `v<version>` badge,
+  Thai tagline and the `คัดลอกข้อมูลเวอร์ชัน` button; sections เวอร์ชัน (OS version · build
+  guide/spec 1.0.0), รันไทม์ (Node · platform/arch · server start · server uptime, labelled
+  as the Muse OS server process rather than host uptime), ข้อจำกัด (upload/text-edit/ZIP
+  limits + quota basis), มีอะไรใหม่ (changelog version chip + bullets), เครดิต &
+  สัญญาอนุญาต and ข้อจำกัดที่เปิดเผย (disclosures). Loading/error states are shown, and a
+  resolved response is discarded if the pane was already switched away (`about.isConnected`).
+  The copy button builds a plain-text summary (name/version, guide, runtime, limits, quota
+  basis, licences), uses `navigator.clipboard.writeText` and falls back to a temporary
+  textarea + `document.execCommand('copy')`; success/failure is toasted (`คัดลอกข้อมูลเวอร์ชันแล้ว`).
+  The app-registry cards stay in their own แอปในระบบ pane.
+- **Lock screen**: a footer line `Muse OS — v1.0.0` sits at the bottom of the lock card
+  (visible before login). It is the static build/guide version: `main.js` holds
+  `BUILD_VERSION = '1.0.0'` and `applyLockFooter()` (called from `boot()` and `showLock()`)
+  sets the footer; the HTML carries the same text as a no-JS fallback. No instance config is
+  fetched pre-auth and `/api/session` is unchanged (owner gate untouched); the instance config
+  version is shown in Settings → เกี่ยวกับ. A harness invariant asserts `BUILD_VERSION` equals
+  `/api/about.guideVersion`.
+- **Contrast (measured live, light / dark)**: hero tagline on the tinted hero 4.78 / 5.81,
+  section headings 12.22 / 11.73, key labels and licence values 5.17 / 6.05, list text
+  12.22 / 11.73, copy button 12.22 / 11.73, version badge 5.93 / 6.59, licence note
+  5.17 / 6.05; lock footer uses `--muted` on surface (5.93 / 6.59 tokens).
+- **Disclosures**: no bundled font licence file exists in the repo (Geist credit says "see
+  upstream font licence"); Monaco/monaco-vim are credited MIT from registry metadata (no
+  in-repo licence texts ship with the vendor files); the lock footer shows the static build
+  version rather than live config; clipboard copy over a non-loopback plain HTTP origin relies
+  on the textarea fallback (loopback is a secure context); the old verbose About lines were
+  replaced by the live sections above — assistant/owner display names are no longer on the
+  About page (the app list remains in แอปในระบบ; the `workspaceQuotaBytes` figure remains in
+  the ระบบ storage card, while About carries the quota basis string), and every old
+  disclosure fact is carried into `disclosures`/`limits`/`changelog`.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **204/204**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **209/209**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -470,7 +541,15 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   ignored on load (no `system`, pinnedApps `files,settings`, no windows), layout patches
   tolerate and drop legacy `system` icon/pin/window entries, unknown pinned/window app ids
   still return 400 (alongside the existing unknown icon-position 400), and the `/api/settings`
-  key set is unchanged (12 keys, no new keys).
+  key set is unchanged (12 keys, no new keys), plus the About-page guards: anonymous
+  `/api/about` denied 401; owner `/api/about` returns the exact key set with honest values
+  (osName/version/guideVersion, runtime matching the running Node process, limits from
+  config, quotaBasis, MIT licences + Geist "see upstream font licence", 8+ disclosures,
+  changelog `v1.0.0` with at least 8 items including a Phase 4 line); the payload contains no
+  passphrase, auth hash/salt or session token (all four real values asserted non-empty first)
+  and no `http(s)://` strings (the URL regex is proven on known-positive strings in the same
+  check); and the frontend `BUILD_VERSION` constant equals `/api/about.guideVersion` (lock
+  footer invariant).
 - **Browser-verified** (headless Chromium, desktop, dark theme; all earlier steps re-passed):
   - Files: Delete key trashes selection → toast with **เลิกทำ** button restores it; Trash badge
     appears after refresh (1 · "1 รายการ · 24 B"); Trash view lists items with scope text and
@@ -610,8 +689,30 @@ or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at 
   row), items 38 px tall, detail 390×741, pane body scrolls; document and per-element overflow
   sweeps clean (390/390) on all 7 panes, plus desktop 1280 px and 560×380 minimum-window sweeps
   (only intentional ellipsis on `.aud-act`); zero console errors/warnings.
+- **About / version page verified in the browser** (headless Chromium 1280×800 + 390×844,
+  light + dark via the Settings theme seg, throwaway instance): the lock screen shows the
+  footer `Muse OS — v1.0.0` before login (captured in both themes); Settings → เกี่ยวกับ
+  rendered live `/api/about` values (Muse OS · v1.0.0, build guide/spec 1.0.0, Node version
+  matching the running server, platform/arch from the process, server start time, server
+  uptime labelled as the Muse OS server process not host uptime, upload ≤ 256 MiB/file,
+  text edit ≤ 2 MiB, ZIP ≤ 256 MiB / 2,000 entries, quota basis
+  half-of-runtime-filesystem, changelog version chip with the Phase 1–4/hardening/visual/
+  redesign/About bullets, 4 licence rows including Geist "see upstream font licence",
+  8 disclosures, no http(s) text in the pane); the copy button copied the plain-text summary
+  via `navigator.clipboard` (clipboard content matched, toast `คัดลอกข้อมูลเวอร์ชันแล้ว`),
+  then with `navigator.clipboard.writeText` stubbed to reject the textarea + `execCommand`
+  fallback still copied the identical summary and toasted; measured contrast light / dark:
+  hero tagline 4.78 / 5.81, headings 12.22 / 11.73, key labels and licence values 5.17 /
+  6.05, list text 12.22 / 11.73, copy button 12.22 / 11.73, badge 5.93 / 6.59, note 5.17 /
+  6.05; mobile 390×844 About pane: window 390×844, sidebar strip 390×55, copy button 330×38
+  full-width, hero 356×137, six sections 356 wide, document 390/390 and per-element
+  overflow sweep clean; zero console errors/warnings. A post-edit re-check after moving the
+  footer to `BUILD_VERSION` and refining the Markdown disclosure string confirmed the lock
+  footer, all six sections and the updated disclosure on a fresh instance with a clean
+  console.
 - **Owner-retest pending**: real phone touch (long-press, sheets, keyboard, the Settings
   horizontal tab strip), typing feel and Thai IME in Monaco, contrast comfort in both themes
-  (including the new wallpapers/icons on a real display), playback with real media files and a
-  browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions,
-  and the Phase 3 + Settings redesign visuals on a real display/touch device.
+  (including the new wallpapers/icons on a real display), clipboard copy from the About pane
+  on the owner's real LAN origin (bare HTTP → textarea fallback), playback with real media
+  files and a browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour
+  sessions, and the Phase 3 + Settings redesign + About visuals on a real display/touch device.

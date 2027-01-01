@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promises as fs, createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR, ensureConfig, getConfig, publicConfig } from './config.mjs';
+import { buildAbout } from './about.mjs';
 import { audit, readAudit } from './audit.mjs';
 import { attemptLogin, clearCookie, cookieName, ensureAuth, loginCookie, logout, sessionForToken } from './auth.mjs';
 import * as store from './store.mjs';
@@ -106,6 +107,10 @@ route('GET', '/api/bootstrap', async ({ req, res }) => {
     customWallpapers: await listCustom(),
     limits: { maxUploadFileMiB: c.maxUploadFileMiB, maxTextEditMiB: c.maxTextEditMiB },
   });
+});
+
+route('GET', '/api/about', async ({ req, res }) => {
+  json(res, 200, buildAbout());
 });
 
 route('GET', '/api/status', async ({ req, res }) => {

@@ -25,6 +25,43 @@ const PANE_ICONS = {
   about: paneSvg('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6h.01"/>'),
 };
 
+function mk(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(sec / 86400); const h = Math.floor((sec % 86400) / 3600); const m = Math.floor((sec % 3600) / 60); const s = sec % 60;
+  if (d) return `${d} วัน ${h} ชม. ${m} นาที`;
+  if (h) return `${h} ชม. ${m} นาที`;
+  if (m) return `${m} นาที ${s} วินาที`;
+  return `${s} วินาที`;
+}
+
+// navigator.clipboard where available; textarea + execCommand fallback for non-secure contexts.
+async function copyPlain(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fall through to legacy copy */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
 const GROUPS = [
   { key: 'general', label: 'ทั่วไป' },
   { key: 'system', label: 'ระบบ' },
@@ -314,25 +351,114 @@ export function openSettingsWindow(ctx, opts = {}) {
   }
 
   function buildAbout(body) {
-    const cfg = ctx.config;
-    const about = document.createElement('div');
-    about.className = 'set-about';
-    const lines = [
-      `${cfg.osName} · v${cfg.version} · build guide/spec 1.0.0`,
-      `assistant: ${cfg.assistantName} · owner: ${cfg.userDisplayName}`,
-      `quota basis: ${cfg.workspaceQuotaBasis} (${cfg.workspaceQuotaBytes} bytes)`,
-      'นี่คือ "Muse Space" แบบ standalone ที่สร้างบนเครื่องจริง ไม่ใช่ SSH ไม่ใช่ shell',
-      `apps: ${(ctx.apps || []).map((a) => a.name).join(' · ')}`,
-      'host read-only: ไม่มี — runtime นี้ไม่เปิดเผย host directory (host:/ รายงานว่า Not available)',
-      'editor: Monaco 0.58 + monaco-vim bundle local (/vendor/editor/) — workers จริง (editor, ts, json, css, html) ไม่มี CDN และไม่มี importScripts bootstrap',
-      'terminal: allowlist ภาษาอังกฤษล้วน ไม่มี shell · rm/rmdir ย้ายเข้า Trash (กู้คืนได้ที่ Files → Trash · นับรวมใน quota)',
-      'Phase 4: Trash UI (กู้คืน/ลบถาวร/ล้าง Trash · นับรวมใน quota), download, ZIP export (stored — ไม่บีบอัด · 256 MiB/2,000 entries) + ZIP listing, Markdown preview (sanitised · รูปเป็น placeholder), video/audio player, app registry',
-      'ZIP export เขียนแบบ stored (method 0) — ขนาด archive = ขนาดไฟล์รวม ไม่มีการบีบอัด',
-      'platform limits: host:/ ไม่มี · 1 path = 1 tab ใน Editor · ZIP stored (ไม่บีบอัด) · Markdown ไม่โหลดรูปภาพ',
-      'layout restore: เปิด (Files/Terminal/Editor — คืนเฉพาะข้อมูลที่บันทึกแล้ว ไม่คืนฉบับร่างเป็นไฟล์บันทึก)',
-    ];
-    for (const ln of lines) { const p = document.createElement('p'); p.textContent = ln; about.appendChild(p); }
+    const about = mk('div', 'about');
+    const loading = mk('p', 'about-loading', 'กำลังโหลดข้อมูลเวอร์ชัน…');
+    about.appendChild(loading);
     body.appendChild(about);
+    api('/api/about').then((data) => {
+      if (!about.isConnected) return;
+      about.replaceChildren();
+      renderAbout(about, data);
+    }).catch((e) => {
+      if (!about.isConnected) return;
+      loading.className = 'about-error';
+      loading.textContent = `โหลดข้อมูลเวอร์ชันไม่สำเร็จ: ${e.message}`;
+    });
+  }
+
+  function renderAbout(about, data) {
+    const startedTxt = new Date(data.startedAt).toLocaleString('th-TH');
+    const uptimeTxt = fmtDuration(data.uptimeSec);
+    const hero = mk('section', 'about-hero');
+    const emblem = document.createElement('img');
+    emblem.className = 'about-emblem'; emblem.src = '/favicon.svg'; emblem.alt = ''; emblem.width = 54; emblem.height = 54;
+    const hm = mk('div', 'about-hero-main');
+    const nr = mk('div', 'about-name-row');
+    nr.append(mk('h3', 'about-name', data.osName || 'Muse OS'), mk('span', 'chip about-ver', `v${data.version}`));
+    hm.append(nr, mk('p', 'about-tag', 'Muse Space เดสก์ท็อปส่วนตัวของเจ้าของเครื่อง — ทำงานในเบราว์เซอร์ ไม่ใช่ shell และไม่แตะ host'));
+    const copyBtn = mk('button', 'btn about-copy');
+    copyBtn.type = 'button';
+    copyBtn.innerHTML = `${paneSvg('<rect x="9" y="9" width="10.5" height="11" rx="2"/><path d="M5.5 15V6.5a2 2 0 0 1 2-2h8"/>')}<span></span>`;
+    copyBtn.querySelector('span').textContent = 'คัดลอกข้อมูลเวอร์ชัน';
+    const summary = [
+      `${data.osName} v${data.version} — build guide/spec ${data.guideVersion}`,
+      `runtime: Node ${data.runtime.node} · ${data.runtime.platform}/${data.runtime.arch}`,
+      `server started: ${startedTxt} · uptime ${uptimeTxt} (Muse OS server process)`,
+      `limits: upload ≤ ${data.limits.maxUploadFileMiB} MiB/file · text edit ≤ ${data.limits.maxTextEditMiB} MiB · ZIP export ≤ ${data.limits.zipExportMaxMiB} MiB / ${data.limits.zipExportMaxEntries} entries`,
+      `quota basis: ${data.quotaBasis}`,
+      `licences: ${data.licences.map((x) => `${x.name} — ${x.licence}`).join('; ')}`,
+    ].join('\n');
+    copyBtn.addEventListener('click', async () => {
+      const ok = await copyPlain(summary);
+      if (ok) toast('คัดลอกข้อมูลเวอร์ชันแล้ว');
+      else toast('คัดลอกไม่สำเร็จ — เบราว์เซอร์ไม่อนุญาตให้ใช้คลิปบอร์ด', { err: true });
+    });
+    hero.append(emblem, hm, copyBtn);
+    about.appendChild(hero);
+
+    const sec = (title) => { const s = mk('section', 'about-sec'); s.appendChild(mk('h3', null, title)); return s; };
+    const kv = (rows) => {
+      const dl = mk('dl', 'about-kv');
+      for (const [k, v, mono] of rows) {
+        dl.appendChild(mk('dt', null, k));
+        dl.appendChild(mk('dd', mono ? 'about-mono' : null, v));
+      }
+      return dl;
+    };
+
+    const sVer = sec('เวอร์ชัน');
+    sVer.appendChild(kv([
+      ['OS', `${data.osName} · v${data.version}`],
+      ['build guide/spec', data.guideVersion, true],
+    ]));
+    about.appendChild(sVer);
+
+    const sRun = sec('รันไทม์');
+    sRun.appendChild(kv([
+      ['Node', data.runtime.node, true],
+      ['platform/arch', `${data.runtime.platform} / ${data.runtime.arch}`, true],
+      ['เริ่มทำงาน (server)', startedTxt],
+      ['อัปไทม์ (server)', `${uptimeTxt} — process ของ Muse OS server ไม่ใช่ uptime ของ host`],
+    ]));
+    about.appendChild(sRun);
+
+    const sLim = sec('ข้อจำกัด');
+    sLim.appendChild(kv([
+      ['อัปโหลด', `≤ ${data.limits.maxUploadFileMiB} MiB ต่อไฟล์`],
+      ['แก้ข้อความ', `≤ ${data.limits.maxTextEditMiB} MiB`],
+      ['ZIP export', `≤ ${data.limits.zipExportMaxMiB} MiB · ≤ ${Number(data.limits.zipExportMaxEntries).toLocaleString('en-US')} entries`],
+      ['quota basis', data.quotaBasis, true],
+    ]));
+    about.appendChild(sLim);
+
+    const sNew = sec('มีอะไรใหม่');
+    for (const entry of (data.changelog || [])) {
+      const log = mk('div', 'about-log');
+      log.appendChild(mk('div', 'about-log-ver', entry.version));
+      const ul = mk('ul', 'about-list');
+      for (const it of (entry.items || [])) ul.appendChild(mk('li', null, it));
+      log.appendChild(ul);
+      sNew.appendChild(log);
+    }
+    if (!data.changelog || !data.changelog.length) sNew.appendChild(mk('p', 'muted set-note', 'ไม่มีข้อมูล changelog ในรันไทม์นี้'));
+    about.appendChild(sNew);
+
+    const sLic = sec('เครดิต & สัญญาอนุญาต');
+    const lics = mk('div', 'about-lics');
+    for (const lic of (data.licences || [])) {
+      const row = mk('div', 'about-lic');
+      row.append(mk('span', 'about-lic-name', lic.name), mk('span', 'about-lic-val', lic.licence));
+      lics.appendChild(row);
+    }
+    sLic.appendChild(lics);
+    sLic.appendChild(mk('p', 'muted set-note', 'ฟอนต์และไลบรารีถูก bundle ไว้ในเครื่อง (ไม่มี CDN) — ข้อความสัญญาอนุญาตเป็น plain text'));
+    about.appendChild(sLic);
+
+    const sDis = sec('ข้อจำกัดที่เปิดเผย');
+    const ul = mk('ul', 'about-list');
+    for (const d of (data.disclosures || [])) ul.appendChild(mk('li', null, d));
+    sDis.appendChild(ul);
+    about.appendChild(sDis);
   }
 
   function buildAuditPane(body) {

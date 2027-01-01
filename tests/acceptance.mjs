@@ -91,7 +91,7 @@ async function main() {
   // --- owner gate ---
   let r = await req('GET', '/api/session', { noCookie: true });
   check('anonymous /api/session → owner:false', r.status === 200 && r.json.owner === false);
-  for (const p of ['/api/bootstrap', '/api/status', '/api/fs/list?path=v:/', '/api/settings', '/api/audit', '/api/layout']) {
+  for (const p of ['/api/bootstrap', '/api/status', '/api/fs/list?path=v:/', '/api/settings', '/api/audit', '/api/layout', '/api/about']) {
     r = await req('GET', p, { noCookie: true });
     check(`anonymous ${p} denied 401`, r.status === 401);
   }
@@ -109,6 +109,33 @@ async function main() {
   check('bootstrap has config/settings/layout/wallpapers', r.status === 200 && r.json.config.osName === 'Muse OS' && r.json.settings.theme === 'auto' && Array.isArray(r.json.wallpapers) && r.json.wallpapers.length === 5 && r.json.layout);
   check('legacy layout.json system entries ignored on load', !r.json.layout.iconPositions.system && r.json.layout.pinnedApps.join(',') === 'files,settings' && r.json.layout.windows.length === 0);
   check('workspace starts empty', r.status === 200 && (await req('GET', '/api/fs/list?path=v:/')).json.entries.length === 0);
+
+  // --- about / version page ---
+  r = await req('GET', '/api/about');
+  const about = r.json;
+  check('about returns the expected honest shape and values', r.status === 200
+    && Object.keys(about).sort().join(',') === 'changelog,disclosures,guideVersion,licences,limits,osName,quotaBasis,runtime,startedAt,uptimeSec,version'
+    && about.osName === 'Muse OS' && about.version === '1.0.0' && about.guideVersion === '1.0.0'
+    && Object.keys(about.runtime).sort().join(',') === 'arch,node,platform'
+    && about.runtime.node === process.version && about.runtime.platform === process.platform && about.runtime.arch === process.arch
+    && Object.keys(about.limits).sort().join(',') === 'maxTextEditMiB,maxUploadFileMiB,zipExportMaxEntries,zipExportMaxMiB'
+    && about.limits.maxUploadFileMiB === 256 && about.limits.maxTextEditMiB === 2 && about.limits.zipExportMaxMiB === 256 && about.limits.zipExportMaxEntries === 2000
+    && about.quotaBasis === 'half-of-runtime-filesystem'
+    && typeof about.uptimeSec === 'number' && about.uptimeSec >= 0 && !Number.isNaN(Date.parse(about.startedAt))
+    && Array.isArray(about.licences) && about.licences.length >= 4 && about.licences.every((x) => typeof x.name === 'string' && typeof x.licence === 'string')
+    && about.licences.some((x) => x.name === 'Muse OS' && x.licence === 'MIT')
+    && about.licences.some((x) => /Geist/.test(x.name) && x.licence === 'see upstream font licence')
+    && Array.isArray(about.disclosures) && about.disclosures.length >= 6 && about.disclosures.every((x) => typeof x === 'string' && x.length > 10)
+    && Array.isArray(about.changelog) && about.changelog.length >= 1 && about.changelog.every((e) => typeof e.version === 'string' && Array.isArray(e.items) && e.items.length > 0)
+    && about.changelog.some((e) => e.version === 'v1.0.0' && e.items.length >= 8 && e.items.some((i) => i.includes('Phase 4'))));
+  const aboutText = JSON.stringify(about);
+  const authRec = JSON.parse(readFileSync(path.join(dir, 'auth.json'), 'utf8'));
+  const tokenVal = cookie.split('=')[1];
+  const secrets = [pass, authRec.hash, authRec.salt, tokenVal];
+  check('about payload contains no secrets (passphrase/auth hash/salt/session token)',
+    secrets.every((s) => typeof s === 'string' && s.length >= 8) && secrets.every((s) => !aboutText.includes(s)));
+  const URL_RE = /https?:\/\//;
+  check('about payload contains no external URLs', URL_RE.test('https://example.com') && URL_RE.test('http://127.0.0.1') && !URL_RE.test(aboutText));
 
   // --- files: create / list / sort / search ---
   r = await req('POST', '/api/fs/mkdir', { body: { dir: 'v:/', name: 'docs' } });
@@ -451,6 +478,8 @@ async function main() {
   r = await req('GET', '/js/main.js', { noCookie: true });
   const mainSrc = r.text;
   check('desktop icons auto-fit short viewports (rows clamp + debounced resize, saved layout untouched)', mainSrc.includes('function defaultRows()') && mainSrc.includes('ICON_MIN_ROWS') && mainSrc.includes('ICON_MAX_ROWS') && /addEventListener\('resize'/.test(mainSrc) && mainSrc.includes('iconResizeTimer'));
+  const buildVer = /const BUILD_VERSION = '([^']+)'/.exec(mainSrc);
+  check('lock-screen build version constant matches guideVersion', !!buildVer && buildVer[1] === about.guideVersion && mainSrc.includes('applyLockFooter()'));
 
   // --- settings: editor + terminal keys validated ---
   r = await req('POST', '/api/settings', { body: { editorVimMode: false, editorWordWrap: false, editorMinimap: true, editorTabSize: 4, terminalFontSize: 16, terminalChips: false } });
