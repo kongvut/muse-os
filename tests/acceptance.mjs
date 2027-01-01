@@ -23,6 +23,12 @@ writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
   deleteMode: 'trash', zipExportMaxMiB: 256, zipExportMaxEntries: 2000,
   theme: 'auto', accentColor: '#006BFF', port, host: '127.0.0.1',
 }));
+// legacy layout.json written before the Settings redesign: retired `system` entries must be ignored
+writeFileSync(path.join(dir, 'layout.json'), JSON.stringify({
+  iconPositions: { system: { x: 400, y: 120 } },
+  pinnedApps: ['files', 'system', 'settings'],
+  windows: [{ appId: 'system', x: 10, y: 10, w: 400, h: 300 }],
+}));
 
 const child = spawn(process.execPath, ['app/server/server.mjs'], {
   cwd: ROOT, env: { ...process.env, MUSE_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -101,6 +107,7 @@ async function main() {
   // --- bootstrap ---
   r = await req('GET', '/api/bootstrap');
   check('bootstrap has config/settings/layout/wallpapers', r.status === 200 && r.json.config.osName === 'Muse OS' && r.json.settings.theme === 'auto' && Array.isArray(r.json.wallpapers) && r.json.wallpapers.length === 5 && r.json.layout);
+  check('legacy layout.json system entries ignored on load', !r.json.layout.iconPositions.system && r.json.layout.pinnedApps.join(',') === 'files,settings' && r.json.layout.windows.length === 0);
   check('workspace starts empty', r.status === 200 && (await req('GET', '/api/fs/list?path=v:/')).json.entries.length === 0);
 
   // --- files: create / list / sort / search ---
@@ -206,12 +213,22 @@ async function main() {
   check('unknown wallpaper rejected', r.status === 400);
   r = await req('POST', '/api/settings', { body: { nope: 1 } });
   check('unknown setting key rejected', r.status === 400);
+  r = await req('GET', '/api/settings');
+  check('settings keys unchanged (existing endpoint shape)', r.status === 200 && Object.keys(r.json).sort().join(',') === 'accentColor,dockPosition,editorMinimap,editorTabSize,editorVimMode,editorWordWrap,fontSizeScale,terminalChips,terminalFontSize,theme,wallpaper,windowAnimations');
 
   // --- layout ---
   r = await req('POST', '/api/layout', { body: { iconPositions: { files: { x: 64, y: 96 } }, pinnedApps: ['files', 'settings'] } });
   check('layout saved', r.status === 200 && r.json.iconPositions.files.x === 64);
   r = await req('POST', '/api/layout', { body: { iconPositions: { notanapp: { x: 1, y: 1 } } } });
   check('layout unknown app rejected 400', r.status === 400);
+  r = await req('POST', '/api/layout', { body: { iconPositions: { system: { x: 400, y: 120 }, files: { x: 64, y: 96 } }, pinnedApps: ['files', 'system', 'settings'] } });
+  check('layout tolerates legacy system icon/pin entries and drops them', r.status === 200 && r.json.iconPositions.system === undefined && r.json.iconPositions.files.x === 64 && r.json.pinnedApps.join(',') === 'files,settings');
+  r = await req('POST', '/api/layout', { body: { windows: [{ appId: 'system', x: 10, y: 10, w: 400, h: 300 }, { appId: 'files', state: { path: 'v:/work' } }] } });
+  check('layout tolerates legacy system window entry and drops it', r.status === 200 && r.json.windows.length === 1 && r.json.windows[0].appId === 'files');
+  r = await req('POST', '/api/layout', { body: { pinnedApps: ['files', 'notanapp'] } });
+  check('layout still rejects unknown pinned app 400', r.status === 400);
+  r = await req('POST', '/api/layout', { body: { windows: [{ appId: 'notanapp' }] } });
+  check('layout still rejects unknown window app 400', r.status === 400);
 
   // --- audit ---
   r = await req('GET', '/api/audit?limit=500');

@@ -28,7 +28,7 @@ app/web/      frontend (vanilla ES modules; nothing external)
   vendor/editor/  built Monaco 0.58 + monaco-vim bundle (muse-editor.js/css, 5 workers,
                   codicon font) — rebuilt with `npm run build:editor`
 scripts/editor-entry.js · scripts/build-editor.mjs   vendor bundle entry + esbuild build
-tests/acceptance.mjs   198-check harness: launch temp instance, exercise actions + security
+tests/acceptance.mjs   204-check harness: launch temp instance, exercise actions + security
 ```
 
 Data lives outside the repo at `~/.local/share/muse-os` (override: `MUSE_DATA_DIR`):
@@ -333,7 +333,7 @@ unchanged.
 
 Visual-only polish of the four remaining apps; behaviour, routes, endpoints, settings keys,
 registry ids, wallpaper presets and layout schema are unchanged. No new dependencies, assets
-or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
+or URLs (the app/web external-URL gate stays clean; harness remained 198/198 at that pass).
 
 - **Files**: toolbar is grouped into a nav pill (back/up/recent/trash + Trash badge),
   breadcrumbs (long crumbs ellipsize/scroll), an icon search field, a utility group
@@ -391,9 +391,65 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
   specificity so the 4 px track applies, and the ZIP progress track/fill share the uploads
   pill radius.
 
+## Settings redesign — sidebar + detail panes, System merged (ticket 04)
+
+- **Shell**: the Settings window (app id `settings`, singleton) defaults to 940×640 with
+  min 560×380, a 212 px sidebar and a detail pane that scrolls on its own. Sidebar groups:
+  ทั่วไป (รูปลักษณะ · เอดิเตอร์ · เทอร์มินัล) and ระบบ (ระบบ · บันทึกกิจกรรม · แอปในระบบ ·
+  เกี่ยวกับ); each item is a real button with a small stroke icon and Thai label. Selection is
+  the accent tint + border with `aria-current="page"`, and the active pane title is repeated in
+  the detail header. Last pane is remembered in `localStorage` (`muse-settings-pane`, not
+  `layout.json`) and validated against the pane list. An optional sidebar search filters pane
+  titles (hidden on mobile so the tab strip stays one row).
+- **Storage choice**: the separate พื้นที่เก็บข้อมูล pane was folded into ระบบ — every datum
+  from the old Storage panel is in the storage card + breakdown (quota line + meter, quota
+  basis, runtime filesystem, Trash, breakdown bar + legend with counts/bytes/%, largest files,
+  source note). Largest files now render the `/api/storage` top list (up to 10, server-capped)
+  instead of System's old 5.
+- **Keyboard & a11y**: sidebar buttons use roving tabindex (one tab stop; focus moves with the
+  arrows), ArrowUp/ArrowDown (and Left/Right) move focus, Home/End jump to first/last visible
+  item, Enter/Space activate (native button click), and focusing an item keeps the roving stop
+  in sync. Switching panes moves focus to the detail `section` (`tabindex="-1"`,
+  `preventScroll`, outline suppressed) so screen-reader users land in the new pane; sidebar
+  focus-visible is a 2 px accent ring. Pane re-renders keep keyboard focus across the rebuild
+  via the pane-body focus path (switch, seg, range, hex input and audit select verified).
+- **System merged**: `system.js` is repurposed as the ระบบ pane controller; the `system` app is
+  removed from `APPS` (registry now files, terminal, editor, preview, settings — no desktop
+  icon, dock entry or launcher tile; registry/About list 5 apps). The status-summary quick
+  action (`#ss-open-system`, aria-label `เปิดการตั้งค่า — ระบบ`) opens Settings on the ระบบ
+  pane (fresh window starts there; an already-open Settings retargets the pane and focuses it).
+  CPU/memory/uptime/storage cards keep their honest labels, sources, capture times and 70/90
+  thresholds; the breakdown shows all largest-file rows plus a note that numbers come from
+  `/api/storage` and workspace quota, runtime disk and host disk are different figures.
+  Polling: `/api/status` ~2 s (with `/api/storage` on open/refresh/every 15 ticks) runs ONLY
+  while the ระบบ pane is active, the Settings window is focused and not minimized, and
+  `document.visibilityState === 'visible'`; the interval is cleared otherwise, resume calls
+  `tick(true)` immediately, samples/status/storage are cached across pane switches, and closing
+  Settings clears the interval and the `wm:change` / `visibilitychange` listeners. Sparklines
+  show a calm dashed-baseline placeholder with caption `รอข้อมูล ~2 วิ` until 2 real samples
+  exist, then draw the line (no invented points).
+- **Layout compatibility**: `system` is a retired/legacy id in `app/server/layout.mjs` —
+  `loadLayout()` drops it from `iconPositions`, `pinnedApps` and `windows` (so `/api/layout`
+  and bootstrap never expose it), and `validateLayoutPatch` ignores/drops it in incoming
+  patches and in the copied current state, so old layout.json files and stale clients never
+  throw; genuinely unknown ids are still rejected 400 (`unknown app`, `app is not restorable`)
+  and the window cap still rejects 400.
+- **Contrast (measured live, light / dark)**: sidebar label on surface-2 12.22 / 11.73, group
+  title 5.17 / 6.05, active label 11.42 / 11.32, active icon 5.18 / 4.31 (non-text), pane title
+  14.03 / 12.78, row label 14.03 / 12.78, row hint 5.93 / 6.59, search input 14.03 / 12.78;
+  dark: system note 6.05, source line 6.59, storage values 6.05, breakdown values 6.05, audit
+  hint 6.59, audit time/result 6.05, registry meta 6.05, registry note 6.59, About 6.05
+  (light counterparts use the Phase 3 tokens: 5.93 / 5.17).
+- **Disclosures**: no ความปลอดภัย (PIN) pane yet — out of scope for this ticket; the sidebar
+  lists only panes with existing content, and the existing About block moved verbatim into the
+  เกี่ยวกับ pane (new About content is a later ticket). Terminal was not touched, so its help
+  text still reads "Aligned system report (same numbers as System)". `icons.js` keeps the
+  unused `appArt('system')` arm. Mobile hides the optional sidebar search to keep the tab strip
+  to one row. Legacy layout `system` entries are dropped on load / next save, not migrated.
+
 ## Verification split (BUILD §9.4)
 
-- **Harness-verified** (`node tests/acceptance.mjs`, **198/198**): everything from Phases 1–3
+- **Harness-verified** (`node tests/acceptance.mjs`, **204/204**): everything from Phases 1–3
   (owner gate, files, sort/search, collisions, path safety, uploads/blocklist/sniffing/quota,
   settings, layout, audit, CSP/static bundling, write conflicts, terminal grammar + commands,
   sessions/completion, vendor guard, storage breakdown/recent/wallpapers/layout windows), plus
@@ -407,9 +463,14 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
   wallpapers served as local SVG (no external refs, failing filenames reported), app/web
   source URL gate clean (vendor excluded, exact SVG/XLink xmlns allowlist; proven to fire on
   a scratch CDN href while namespace-only markup stays clean), editor frontend source guard
-  for a same-origin Monaco Worker (execution is browser-verified below), and Phase 2 source
+  for a same-origin Monaco Worker (execution is browser-verified below), Phase 2 source
   guards for the segmented terminal prompt + full ANSI palette, editor token/chrome rules
-  for both palettes, and the auto-fit icon rows + debounced resize.
+  for both palettes, and the auto-fit icon rows + debounced resize, plus the Settings redesign
+  guards: a legacy layout.json containing `system` in iconPositions/pinnedApps/windows is
+  ignored on load (no `system`, pinnedApps `files,settings`, no windows), layout patches
+  tolerate and drop legacy `system` icon/pin/window entries, unknown pinned/window app ids
+  still return 400 (alongside the existing unknown icon-position 400), and the `/api/settings`
+  key set is unchanged (12 keys, no new keys).
 - **Browser-verified** (headless Chromium, desktop, dark theme; all earlier steps re-passed):
   - Files: Delete key trashes selection → toast with **เลิกทำ** button restores it; Trash badge
     appears after refresh (1 · "1 รายการ · 24 B"); Trash view lists items with scope text and
@@ -425,7 +486,8 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
     (name · size · date); video preview shows the codec error panel + download link when the
     element errors; every Preview header has a download button.
   - Settings → About: 6 registry cards with manifest metadata (singleton/sizes/fileTypes) and
-    the Phase 4 disclosure lines.
+    the Phase 4 disclosure lines (superseded: after System merged into Settings the registry
+    shows 5 apps — see the Settings redesign section).
   - Zero console errors / uncaught rejections throughout.
 - **Polish pass verified in the browser** (see the section above): keyboard icon activation,
   hidden-button rule, per-location empty states, read-only Recent menu, Trash chip navigation,
@@ -518,9 +580,38 @@ or URLs (the app/web external-URL gate stays clean; harness remains 198/198).
   `rgb(0, 107, 255)` with white text (4.62:1, `:active` true, `:hover` false — no fallback to
   the surface fill); dark hover on the custom-wallpaper delete badge computed
   `rgb(30, 25, 21)` on `rgb(255, 155, 138)` (8.55:1) with the light hover unchanged
-  (6.54:1); a `.pv-ctrl` seek slider computes to 4 px; harness 198/198 after the edits.
-- **Owner-retest pending**: real phone touch (long-press, sheets, keyboard), typing feel and
-  Thai IME in Monaco, contrast comfort in both themes (including the new wallpapers/icons on
-  a real display), playback with real media files and a browser with codecs, large ZIP export
-  (hundreds of MB) over the LAN, multi-hour sessions, and the Phase 3 Files/Preview/System/
-  Settings visuals on a real display/touch device.
+  (6.54:1); a `.pv-ctrl` seek slider computes to 4 px; harness 198/198 at that pass.
+- **Settings redesign verified in the browser** (headless Chromium 1280×800 + 390×844, light +
+  dark via the Settings theme seg, throwaway instance pre-seeded with a legacy layout.json
+  containing `system` in iconPositions/pinnedApps/windows): desktop icons, dock and launcher
+  show 5 apps (system absent) and `/api/layout` returns the sanitized
+  `{iconPositions:{}, pinnedApps:['files','settings'], windows:[]}`; the status-summary quick
+  action opens Settings at 940×640 on ระบบ (sidebar 212 px, title ระบบ, `aria-current="page"`
+  on ระบบ, 2 sparkline placeholders → 2 SVGs after ~3 s, 3 storage rows, 8 legend items, a
+  largest-file row after writing a file, live source/updated labels); sidebar mouse + keyboard
+  (ArrowUp moved focus and the roving tab stop without activating, Home/End jumped, Enter
+  activated รูปลักษณะ and focused the detail section; focused item has a 2 px solid accent
+  outline; search `บันทึก` left only บันทึกกิจกรรม with its tab stop, `zzz` showed the
+  no-result text, ArrowDown from search entered the list); each pane rendered saved state
+  correctly (6 appearance rows with theme/dock pressed states, editor 3 switches + tab seg,
+  terminal 14 px + chips, audit 13 rows + limit select kept focus while refilling, registry 5
+  cards files/terminal/editor/preview/settings, About 12 lines with the 5-app list);
+  round-trips: editor Vim switch Space twice survived re-render with focus on the switch,
+  theme seg toggled light↔dark, font-size 1.15 previewed live then saved and reset, accent
+  swatch 2 saved #E06D2A then back to #006BFF, wallpaper upload showed the custom tile
+  selected + toast, delete removed it and fell back to cream; audit sticky bar stayed at the
+  pane-body top (0 px) while scrolled at the 560×380 minimum window size; the last pane was
+  remembered in `localStorage['muse-settings-pane']` (`system`) after close/reopen, and the
+  quick action while open on รูปลักษณะ retargeted the existing window to ระบบ and focused the
+  pane; polling probe: ระบบ active + focused made 1 status fetch per 2 s, blurring to a Files
+  window made 0 fetches in 2.3 s, refocus made 1 fetch within 500 ms, and after closing
+  Settings there were 0 fetches in 2.3 s; mobile 390×844: full-screen window, sidebar
+  390×55 sticky row (search hidden), tab strip scrollWidth 749 vs 374 client (one scrollable
+  row), items 38 px tall, detail 390×741, pane body scrolls; document and per-element overflow
+  sweeps clean (390/390) on all 7 panes, plus desktop 1280 px and 560×380 minimum-window sweeps
+  (only intentional ellipsis on `.aud-act`); zero console errors/warnings.
+- **Owner-retest pending**: real phone touch (long-press, sheets, keyboard, the Settings
+  horizontal tab strip), typing feel and Thai IME in Monaco, contrast comfort in both themes
+  (including the new wallpapers/icons on a real display), playback with real media files and a
+  browser with codecs, large ZIP export (hundreds of MB) over the LAN, multi-hour sessions,
+  and the Phase 3 + Settings redesign visuals on a real display/touch device.

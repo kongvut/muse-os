@@ -8,10 +8,10 @@ This repo is a **fork of `fuzionix/muse-os` (tag 1.0.0)**. `main` mirrors upstre
 - `app/server/*.mjs` — dependency-free Node HTTP server (declared actions only).
 - `app/web/` — vanilla ES-module frontend (no build step for app code): desktop shell,
   window manager, Files, Terminal, Editor (Monaco + monaco-vim, bundled locally),
-  Preview, System, Settings.
+  Preview, Settings (sidebar + detail panes; includes the ระบบ/System pane).
 - `app/web/vendor/editor/` — built Monaco bundle + 5 same-origin workers (committed);
   rebuilt with `scripts/build-editor.mjs` (esbuild).
-- `tests/acceptance.mjs` — 198-check harness (spawns a throwaway instance on a temp dir).
+- `tests/acceptance.mjs` — 204-check harness (spawns a throwaway instance on a temp dir).
 - `docs/CONFORMANCE.md` — spec mapping, honest disclosures, verification split.
 
 **Upstream documents are read-only for us:** do not edit `BUILD.md`, `SPEC.md`,
@@ -29,7 +29,7 @@ network at runtime.
 
 ```bash
 node app/server/server.mjs          # run (uses DATA_DIR + config.json; MUSE_DATA_DIR, PORT, HOST env overrides)
-node tests/acceptance.mjs           # 198 checks — must stay green after any change
+node tests/acceptance.mjs           # 204 checks — must stay green after any change
 npm install && npm run build:editor # rebuild vendor/editor (dev deps only; server has zero deps)
 node scripts/build-editor.mjs       # same as above + CDN / importScripts guard
 ```
@@ -83,7 +83,7 @@ If a task seems to require changing any of the above, stop and ask the owner.
 - **Files/views**: Workspace, Recent and Trash are read-only views except for the
   Trash-specific actions (restore / permanent delete / empty). Collisions everywhere use
   Keep both / Replace / Cancel — nothing is silently overwritten.
-- **Tests first**: after behaviour changes run `node tests/acceptance.mjs` (all 198 checks)
+- **Tests first**: after behaviour changes run `node tests/acceptance.mjs` (all 204 checks)
   and update the harness when you add endpoints or rules. For UI changes, verify in a real
   browser (desktop + 390 px mobile, light + dark) with zero console errors, and report
   separately what was harness-verified, browser-verified and what still needs the owner.
@@ -107,3 +107,9 @@ If a task seems to require changing any of the above, stop and ask the owner.
   `Content-Length`; keep the entry/byte caps enforced before any bytes are sent.
 - Quota usage **includes** Trash bytes; storage breakdown categories (incl. trash) must sum
   to `usedBytes` — `/api/storage` returns `trashBytes` / `nonTrashBytes` for that check.
+- Retired app id `system` (merged into the Settings → ระบบ pane) is tolerated as a legacy
+  layout entry in `layout.mjs` (dropped on load and in patches); genuinely unknown ids still
+  return 400.
+- Settings pane state is remembered in `localStorage` (`muse-settings-pane`), never in
+  `layout.json`; the ระบบ pane polls `/api/status` only while that pane is active, the
+  Settings window is focused and the document is visible.

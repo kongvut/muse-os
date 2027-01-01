@@ -5,7 +5,9 @@ import { DATA_DIR } from './config.mjs';
 import { HttpError } from './util.mjs';
 
 const LAYOUT_PATH = path.join(DATA_DIR, 'layout.json');
-const KNOWN_APPS = ['files', 'settings', 'preview', 'terminal', 'editor', 'system'];
+const KNOWN_APPS = ['files', 'settings', 'preview', 'terminal', 'editor'];
+// Retired ids tolerated in old layout.json files and stale patches, then dropped on save.
+const LEGACY_APPS = ['system'];
 const RESTORABLE = ['files', 'terminal', 'editor'];
 const MAX_WINDOWS = 16;
 
@@ -14,13 +16,18 @@ let cached = null;
 function defaults() { return { iconPositions: {}, pinnedApps: ['files', 'settings'], windows: [] }; }
 
 export async function loadLayout() {
-  try {
-    const raw = JSON.parse(await fs.readFile(LAYOUT_PATH, 'utf8'));
-    cached = { ...defaults(), ...raw };
-  } catch {
-    cached = defaults();
-  }
+  let raw = null;
+  try { raw = JSON.parse(await fs.readFile(LAYOUT_PATH, 'utf8')); } catch { raw = null; }
+  cached = { ...defaults(), ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) };
   if (!Array.isArray(cached.windows)) cached.windows = [];
+  if (cached.iconPositions && typeof cached.iconPositions === 'object' && !Array.isArray(cached.iconPositions)) {
+    for (const id of LEGACY_APPS) delete cached.iconPositions[id];
+  } else {
+    cached.iconPositions = {};
+  }
+  if (Array.isArray(cached.pinnedApps)) cached.pinnedApps = cached.pinnedApps.filter((id) => !LEGACY_APPS.includes(id));
+  else cached.pinnedApps = defaults().pinnedApps;
+  cached.windows = cached.windows.filter((w) => !(w && typeof w === 'object' && LEGACY_APPS.includes(w.appId)));
   return cached;
 }
 
@@ -53,12 +60,20 @@ function cleanWindowState(appId, state) {
 
 export function validateLayoutPatch(patch, current) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new HttpError(400, 'layout patch must be an object');
-  const next = { ...current, iconPositions: { ...current.iconPositions }, pinnedApps: [...current.pinnedApps], windows: [...(current.windows || [])] };
+  const cleanPositions = { ...current.iconPositions };
+  for (const id of LEGACY_APPS) delete cleanPositions[id];
+  const next = {
+    ...current,
+    iconPositions: cleanPositions,
+    pinnedApps: [...current.pinnedApps].filter((id) => !LEGACY_APPS.includes(id)),
+    windows: [...(current.windows || [])].filter((w) => !(w && typeof w === 'object' && LEGACY_APPS.includes(w.appId))),
+  };
   if ('iconPositions' in patch) {
     if (typeof patch.iconPositions !== 'object' || patch.iconPositions === null || Array.isArray(patch.iconPositions)) {
       throw new HttpError(400, 'iconPositions must be an object');
     }
     for (const [app, pos] of Object.entries(patch.iconPositions)) {
+      if (LEGACY_APPS.includes(app)) continue;
       if (!KNOWN_APPS.includes(app)) throw new HttpError(400, `unknown app: ${app}`);
       if (typeof pos !== 'object' || pos === null) throw new HttpError(400, 'position must be {x, y}');
       const x = Number(pos.x); const y = Number(pos.y);
@@ -71,6 +86,7 @@ export function validateLayoutPatch(patch, current) {
     const seen = new Set();
     const out = [];
     for (const id of patch.pinnedApps) {
+      if (LEGACY_APPS.includes(id)) continue;
       if (!KNOWN_APPS.includes(id)) throw new HttpError(400, `unknown app: ${id}`);
       if (seen.has(id)) continue;
       seen.add(id); out.push(id);
@@ -79,15 +95,16 @@ export function validateLayoutPatch(patch, current) {
   }
   if ('windows' in patch) {
     if (!Array.isArray(patch.windows)) throw new HttpError(400, 'windows must be an array');
-    if (patch.windows.length > MAX_WINDOWS) throw new HttpError(400, `too many windows (max ${MAX_WINDOWS})`);
     const out = [];
     for (const w of patch.windows) {
       if (typeof w !== 'object' || w === null) throw new HttpError(400, 'window entry must be an object');
+      if (LEGACY_APPS.includes(w.appId)) continue;
       if (!RESTORABLE.includes(w.appId)) throw new HttpError(400, `app is not restorable: ${w.appId}`);
       const entry = { appId: w.appId, state: cleanWindowState(w.appId, w.state) };
       for (const k of ['x', 'y', 'w', 'h']) { const n = num(w[k]); if (n !== undefined) entry[k] = n; }
       out.push(entry);
     }
+    if (out.length > MAX_WINDOWS) throw new HttpError(400, `too many windows (max ${MAX_WINDOWS})`);
     next.windows = out;
   }
   return next;

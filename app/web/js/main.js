@@ -5,7 +5,6 @@ import { openFilesWindow } from './files.js';
 import { openSettingsWindow } from './settings.js';
 import { openTerminalWindow } from './terminal.js';
 import { openEditorWindow } from './editor.js';
-import { openSystemWindow } from './system.js';
 import { openPreviewWindow } from './preview.js';
 import { appArt } from './icons.js';
 import { closeMenu, fmtBytes, openMenu, toast } from './ui.js';
@@ -22,8 +21,7 @@ export const APPS = [
   { id: 'terminal', name: 'เทอร์มินัล', icon: 'terminal', singleton: false, width: 720, height: 420, minWidth: 300, minHeight: 200, opensFileTypes: [], open: () => openTerminalWindow() },
   { id: 'editor', name: 'เอดิเตอร์', icon: 'editor', singleton: true, width: 880, height: 580, minWidth: 320, minHeight: 240, opensFileTypes: ['text', 'code'], open: () => openEditorWindow() },
   { id: 'preview', name: 'ดูตัวอย่าง', icon: 'preview', singleton: false, width: 720, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: ['image', 'pdf'], open: () => openPreviewWindow() },
-  { id: 'system', name: 'ระบบ', icon: 'system', singleton: true, width: 860, height: 620, minWidth: 320, minHeight: 260, opensFileTypes: [], open: () => openSystemWindow() },
-  { id: 'settings', name: 'ตั้งค่า', icon: 'settings', singleton: true, width: 640, height: 560, minWidth: 320, minHeight: 240, opensFileTypes: [], open: () => openSettingsWindow(ctx) },
+  { id: 'settings', name: 'ตั้งค่า', icon: 'settings', singleton: true, width: 940, height: 640, minWidth: 560, minHeight: 380, opensFileTypes: [], open: () => openSettingsWindow(ctx) },
 ];
 const appById = (id) => APPS.find((a) => a.id === id);
 
@@ -360,7 +358,7 @@ function initChrome() {
   const qFiles = $('#ss-open-files');
   if (qFiles) qFiles.addEventListener('click', () => appById('files')?.open());
   const qSys = $('#ss-open-system');
-  if (qSys) qSys.addEventListener('click', () => appById('system')?.open());
+  if (qSys) qSys.addEventListener('click', () => openSettingsWindow(ctx, { pane: 'system' }));
   const trChip = $('#ss-trash');
   if (trChip) {
     const openTrash = async () => { const m = await import('./files.js'); m.openTrashWindow(); };

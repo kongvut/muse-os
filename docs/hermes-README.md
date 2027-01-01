@@ -44,7 +44,7 @@ The server itself has no npm dependencies; `node_modules/` is only needed for th
 ## Test
 
 ```bash
-node tests/acceptance.mjs     # spawns a throwaway instance, 198 checks through Phase 4
+node tests/acceptance.mjs     # spawns a throwaway instance, 204 checks through Phase 4 + Settings redesign
 ```
 
 ## Conformance & gaps
